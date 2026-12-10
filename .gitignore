@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+.cache/
+.impeccable/shots/
+*.tsbuildinfo
+.env*
+!.env.example
+.hallmark/shots/
+.hallmark/test-results/
+.hallmark/*-report.*

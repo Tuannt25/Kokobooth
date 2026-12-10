@@ -1,0 +1,37 @@
+{
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "overprint",
+  "axes": "light/grotesk-heavy/warm",
+  "hero": "not applicable, app screen",
+  "nav": "wordmark and native help disclosure",
+  "footer": "two plain seasonal lines",
+  "imagery": "live local camera and shared SVG photostrip renderer",
+  "photos": [],
+  "entry": "src/app/page.tsx",
+  "fingerprint": [
+    "camera workbench",
+    "two columns",
+    "forest green photostrip mat",
+    "inline capture control",
+    "native help disclosure",
+    "local PNG export"
+  ],
+  "sections": [
+    "camera",
+    "photostrip preview"
+  ],
+  "signature": "four independently captured monochrome photos with a complete exported Christmas LED frame",
+  "waived": [
+    "29: user-requested LED light glow inside the exported product frame"
+  ],
+  "prompt": "Vietnamese Christmas photobooth in Next.js and TypeScript: four separate five-second captures, black-and-white photos, red-white LED-wrapped frame, complete PNG download.",
+  "adaptations": [
+    "Christmas palette overrides catalog teal/orange",
+    "Vietnamese-capable body face; Anybody only for wordmark",
+    "Georgia only for the product frame lettering"
+  ],
+  "review": "independent finish review, one contrast finding resolved",
+  "date": "2026-12-10",
+  "mode": "build"
+}
