@@ -1,11 +1,31 @@
-node_modules/
-.next/
-out/
-.cache/
-.impeccable/shots/
+# Dependencies and generated build files
+/node_modules/
+/.next/
+/out/
+/next-env.d.ts
 *.tsbuildinfo
+
+# Local tool settings, caches, screenshots, and test output
+/.cache/
+/.gemini/
+/.hallmark/
+/.impeccable/
+/.vercel/
+
+# Local environment variables and private keys
 .env*
 !.env.example
-.hallmark/shots/
-.hallmark/test-results/
-.hallmark/*-report.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs and operating-system files
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+.DS_Store
+Thumbs.db
+Desktop.ini
