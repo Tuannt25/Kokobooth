@@ -1,5 +1,6 @@
 import { applyPhotoFilter, DEFAULT_PHOTO_FILTER, getCaptureGeometry, type PhotoFilterId } from "./photo-processing";
 import { DEFAULT_FRAME_ID, renderFrameBackground, type FrameId } from "./frame-style";
+import { processPhotoInWorker } from "./photo-worker";
 
 export const STRIP_WIDTH = 1200;
 export const STRIP_HEIGHT = 3600;
@@ -113,9 +114,15 @@ export async function captureVideoFrame(video: HTMLVideoElement, mirrored: boole
   context.drawImage(video, geometry.sourceX, geometry.sourceY, geometry.sourceWidth, geometry.sourceHeight, 0, 0, canvas.width, canvas.height);
   const image = context.getImageData(0, 0, canvas.width, canvas.height);
   const capturedAt = Date.now();
-  applyPhotoFilter(image, preset, { seed: capturedAt, filmGrain: true });
-  context.putImageData(image, 0, 0);
-  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("Chưa ghi được ảnh. Hãy thử chụp lại.")), "image/png"));
+  const processed = preset === "koreanSoftBeauty" ? await processPhotoInWorker(image, preset, capturedAt) : null;
+  let blob = processed instanceof Blob ? processed : null;
+  if (!blob) {
+    // Worker transfer detaches the buffer; the canvas still holds the exact shutter-time pixels.
+    const pixels = processed instanceof ImageData ? processed : image.data.byteLength ? image : context.getImageData(0, 0, canvas.width, canvas.height);
+    if (!(processed instanceof ImageData)) applyPhotoFilter(pixels, preset, { seed: capturedAt, filmGrain: true });
+    context.putImageData(pixels, 0, 0);
+    blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("Chưa ghi được ảnh. Hãy thử chụp lại.")), "image/png"));
+  }
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);

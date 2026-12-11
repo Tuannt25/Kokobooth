@@ -204,6 +204,14 @@ try {
     window.beautyCaptureSeed = seed;
     window.beautyOriginalDateNow = Date.now;
     Date.now = () => seed;
+    window.beautyWorkerCaptures = 0;
+    const NativeWorker = Worker;
+    window.Worker = class extends NativeWorker {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener("message", (event) => { if (event.data.blob instanceof Blob) window.beautyWorkerCaptures++; });
+      }
+    };
     navigator.mediaDevices.getUserMedia = async () => {
       const canvas = document.createElement("canvas"); canvas.width = 1920; canvas.height = 1440;
       const ctx = canvas.getContext("2d");
@@ -232,6 +240,7 @@ try {
   await toggle(page, false); const started = Date.now(); await page.click(".button-primary"); await phase(page, "countdown");
   await delay(1000); await toggle(page, true);
   const first = await pending(page);
+  assert.equal(await page.evaluate(() => window.beautyWorkerCaptures), 1, "The real application must process the color capture in its bundled worker.");
   assert(Date.now() - started >= 4900, "Changing filter must not shorten the five-second countdown.");
   const capture = await page.evaluate(async (src, processingUrl) => {
     const image = new Image(); image.src = src; await image.decode();
@@ -309,6 +318,8 @@ try {
     await fallback.evaluateOnNewDocument((seed) => {
       window.beautyCaptureSeed = seed;
       Date.now = () => seed;
+      // Also exercise the no-Worker path: retain a usable full-quality capture.
+      window.Worker = class { constructor() { throw new Error("Worker unavailable in this synthetic fixture"); } };
       const getContext = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (kind, ...options) {
         return kind === "webgl" || kind === "webgl2" ? null : getContext.call(this, kind, ...options);

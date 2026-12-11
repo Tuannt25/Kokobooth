@@ -22,8 +22,8 @@ Website công khai cần HTTPS để dùng camera. Địa chỉ HTTP trong mạn
 - Mặc định ảnh chụp chuyển trắng đen; dây đèn, nơ, cây thông và viền giữ màu.
 - Preset mặc định **Vintage B&W Film** xử lý trắng đen hơi ấm theo ảnh tham chiếu: giữ chi tiết vùng tối, highlight dịu, grain mịn, glow và vignette nhẹ. Bản cập nhật giảm làm mềm ảnh, giảm grain/glow và tăng chi tiết có giới hạn để nét mặt rõ hơn. Preset trắng đen cổ điển được giữ nguyên.
 - Nút **Bật màu** mặc định tắt. Bật để chụp tông studio sạch theo ảnh mẫu mới: da kem đào sáng nhẹ, đen sâu gần trung tính, highlight mềm và hạt rất mịn. Làm mịn có chọn lọc và tăng nét hai mức chi tiết giữ khuôn mặt tự nhiên. Ảnh Beauty riêng giữ độ phân giải vùng cắt gốc của camera. Có thể đổi nút trong lúc đếm; ảnh đã chụp giữ nguyên. Xem [cách dùng và giới hạn](docs/korean-soft-beauty.md).
-- Preview dùng WebGL, cập nhật theo khung hình mới từ camera và không đọc pixel về CPU. Bề rộng xử lý theo kích thước hiển thị, mật độ điểm ảnh tối đa 1.5× và trần 960 px; không còn giới hạn 12 khung hình/giây. Nếu GPU không khả dụng, dùng video gốc với CSS filter.
-- Preview và ảnh lưu dùng chung đường cong tông màu; grain, glow và softness trên GPU là bản gần đúng, không khớp từng pixel với ảnh tĩnh. Ảnh chụp vẫn xử lý Canvas ở độ phân giải đầy đủ; mã hóa PNG qua `toBlob()` bất đồng bộ. Xử lý pixel vẫn chạy trên CPU một lần mỗi lượt chụp, chưa chuyển sang worker.
+- Preview dùng WebGL theo khung hình mới từ camera, không đọc pixel về CPU. Trắng đen giữ trần 960 px/1.5× DPR; **Bật màu** dùng kích thước CSS, tối đa 720 px, tự giảm tải khi bỏ lỡ khung hình và phục hồi sau khi ổn định. Nếu GPU không khả dụng, dùng video gốc với CSS filter.
+- Preview và ảnh lưu dùng chung recipe màu; hiệu ứng không khớp từng pixel với ảnh tĩnh. Ảnh màu chụp được xử lý một lần ở độ phân giải đầy đủ trong Web Worker, giữ giao diện tiếp tục chạy. Nếu thiếu OffscreenCanvas, worker trả pixel đã lọc để mã hóa PNG; chỉ khi Worker không dùng được mới quay về xử lý trên luồng chính.
 - Camera ưu tiên 1920 × 1440 ở 30 khung hình/giây, bật lấy nét, phơi sáng và cân bằng trắng liên tục nếu thiết bị hỗ trợ. Các tùy chọn không hỗ trợ hoặc bị driver từ chối không chặn mở camera.
 - Tạm dừng hoặc rời tab sẽ hủy lượt đếm đang dở; tiếp tục bằng một lượt đủ 5 giây.
 - Nếu camera ngắt, giữ các ảnh đã chụp trong phiên và cho kết nối lại để chụp các ảnh còn thiếu.
@@ -73,6 +73,7 @@ npm run build
 npm run test:e2e
 npm run test:preview
 npm run test:beauty-preview
+npm run test:color-performance
 npm run test:memes-browser
 npm run test:frames
 ```

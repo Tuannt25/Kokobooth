@@ -82,7 +82,7 @@ export const VINTAGE_FILM_SETTINGS = {
 // intentionally independent of the two established monochrome processors.
 export const KOREAN_BEAUTY_SETTINGS = {
   referenceWidth: 920,
-  smoothing: 0.28,
+  smoothing: 0.38,
   rangeSigma: 16 / 255,
   edgeLow: 10 / 255,
   edgeHigh: 30 / 255,
@@ -91,7 +91,7 @@ export const KOREAN_BEAUTY_SETTINGS = {
   saturation: 0.96,
   skinSaturation: 0.90,
   shadowLift: 0.004,
-  skinBrightening: 0.045,
+  skinBrightening: 0.075,
   sharpness: 0.65,
   coarseSharpness: 0.35,
   skinSharpnessProtection: 0.70,

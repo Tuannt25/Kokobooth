@@ -10,6 +10,7 @@ import { createKoreanBeautyPreviewRenderer } from "./korean-beauty-shader";
 export type PhotoPreviewRenderer = {
   render: (video: HTMLVideoElement) => boolean;
   destroy: () => void;
+  setQuality?: (scale: number) => void;
 };
 
 const vertexSource = `

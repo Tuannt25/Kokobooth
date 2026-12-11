@@ -2,6 +2,23 @@
 
 Ngày: 10/12/2026 (Asia/Saigon).
 
+## Da sáng và mịn tự nhiên trong Bật màu — 11/12/2026
+
+- Chỉnh đúng hai hệ số: sáng da 0.045 → 0.075, trộn mịn 0.28 → 0.38. Không đổi nhận diện da theo màu, bão hòa, highlight, công thức bảo vệ cạnh, tăng nét, hạt hoặc luồng worker/preview thích ứng; không thêm AI hay biến dạng khuôn mặt.
+- So với snapshot trước chỉnh, mẫu da trung bình [188,139,117] đổi đầu ra [196,152,131] → [199,155,134]; da rất sáng [248,238,228] giữ [249,240,231]. Xám trung tính và nền navy không đổi trên fixture. Nhiễu da sau xử lý giảm RMS 4.260 → 4.014; vẫn còn texture. Lineage/settings hash và số đo: `.hallmark/test-results/beauty/natural-skin-comparison.json`.
+- `test:beauty` qua: dải da tối–trung bình–sáng còn phân biệt mức sáng, giữ alpha/độ phân giải, cạnh tối ở nguyên tọa độ, halo giới hạn và cả hai hash trắng đen không đổi. Fixture CPU/GPU qua: màu phẳng khớp RGB, texture lệch tối đa 1/255, độ dốc cạnh khớp, không đọc pixel preview về CPU và phục hồi WebGL được.
+- Lint và build production (gồm TypeScript) qua. Kết quả dựa trên ảnh/video tổng hợp, cần xem lại bằng ánh sáng webcam thật để đánh giá cảm giác da; heuristic màu có thể tác động nhẹ tới vật thể màu gần da.
+
+## Giảm khựng preview màu và sau khi chụp — 11/12/2026
+
+- Preview màu bỏ nhân DPR, trần 720 px theo CSS, tự giảm hệ số khi bỏ callback/chi phí gửi frame cao và phục hồi sau 10 giây ổn định. Đăng ký callback tiếp trước khi vẽ, không loại callback video do `currentTime` làm tròn. Không sửa công thức màu, làm mịn/tăng nét, camera constraints hoặc độ phân giải ảnh tĩnh.
+- Xử lý ảnh màu và PNG chuyển sang Web Worker dùng buffer transfer; mỗi ảnh có ID/seed lúc chụp. Thiếu OffscreenCanvas vẫn lọc trong worker rồi trả pixel đã lọc để mã hóa; Worker lỗi hoàn toàn thì lấy canvas nguyên bản đã đóng băng để xử lý dự phòng. Không lấy nhầm frame camera sau đó, không lọc hai lần.
+- `test:color-performance` qua: preview gần 29.91 fps khớp nguồn, giảm 640 → 512 khi giả lập callback bị bỏ và phục hồi 640 khi ổn định. Worker thật có 84 nhịp timer giao diện trong lúc xử lý, khoảng ngừng timer lớn nhất 79 ms; thiếu OffscreenCanvas 54.8 ms. Đường worker bị từ chối buộc xử lý CPU trên giao diện có khoảng ngừng 627.5 ms. Đây là số đo trên fixture/máy thử, không phải bảo đảm tốc độ mọi thiết bị.
+- Ba đường xử lý đều xuất 1920 × 1440, điểm ảnh đối chiếu với recipe cũ có sai lệch 0. Đường dự phòng sau buffer đã transfer/detach vẫn giữ đúng màu/seed/alpha. Không có lỗi JavaScript.
+- Đo preview riêng ở DPR 2 với camera tổng hợp: desktop 960 × 720 → 640 × 480 (giảm khoảng 56% pixel shader), điện thoại 528 × 396 → 384 × 288 (giảm khoảng 47%). Cả trước và sau trên máy thử khỏe đều gần 30 fps; không tái hiện được mức khựng từ webcam thật của người dùng. Kết quả nằm trong `cadence-baseline.json`, `cadence-after.json` dưới `.hallmark/test-results/beauty/`.
+- `test:beauty-preview` xác nhận worker thật trên ứng dụng production, ảnh màu 1920 × 1440 khớp CPU đầy đủ (sai lệch 0), ảnh riêng/ZIP và dải khung giữ pixel; GPU/CPU texture lệch tối đa 1/255, preview không đọc pixel về CPU. `test:preview` trắng đen qua. Báo cáo: `beauty/results.json`, `beauty/color-performance.json`, `preview-results.json` dưới `.hallmark/test-results/`.
+- Lint, typecheck trong build production và `git diff --check` qua. Công thức xử lý ảnh trong `photo-processing.ts` không thay đổi so với commit trước.
+
 ## Thu gọn viền Frame 2/3 — 11/12/2026
 
 - Theo xác nhận của người dùng, giảm lề bên 140 → 60, trên 240 → 60, dưới 510 → 140 đơn vị SVG ở cả hai frame và cả hai chế độ. Mỗi ô vẫn 920 × 690 SVG / 1380 × 1035 PNG, giữ nguyên khoảng cách hàng/cột và hệ số xuất 1.5; chỉ cắt giấy dư. PNG mới: thường 1560 × 4575, meme 3000 × 4575. Frame 1 giữ nguyên.

@@ -178,6 +178,7 @@ export function createKoreanBeautyPreviewRenderer(canvas: HTMLCanvasElement): Ph
   if (!context) return null;
   const gl = context;
   let destroyed = false;
+  let resolutionScale = 1;
   let resources: BeautyResources | null = null;
 
   function initialize(): BeautyResources | null {
@@ -261,11 +262,13 @@ export function createKoreanBeautyPreviewRenderer(canvas: HTMLCanvasElement): Ph
   canvas.addEventListener("webglcontextrestored", restored);
 
   return {
+    setQuality(scale) { resolutionScale = Math.max(.6, Math.min(1, scale)); },
     render(video) {
       if (destroyed || !resources || gl.isContextLost() || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return false;
       try {
-        const targetWidth = Math.min(960, Math.max(384,
-          Math.ceil((canvas.clientWidth || 640) * Math.min(window.devicePixelRatio || 1, 1.5) / 4) * 4));
+        // Live color is sized to CSS pixels, not high-DPI screen density. Captures remain full size.
+        const displayWidth = Math.min(720, Math.max(384, canvas.clientWidth || 640));
+        const targetWidth = Math.max(320, Math.ceil(displayWidth * resolutionScale / 4) * 4);
         const geometry = getCaptureGeometry(video.videoWidth, video.videoHeight, targetWidth, targetWidth * 3 / 4);
         if (canvas.width !== geometry.width || canvas.height !== geometry.height) {
           canvas.width = geometry.width;
