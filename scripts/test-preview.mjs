@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
 import puppeteer from "puppeteer-core";
+import { browserModuleUrl } from "./helpers/browser-module.mjs";
 
 const output = path.resolve(".hallmark/test-results");
 mkdirSync(output, { recursive: true });
-const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext },
-}).outputText).toString("base64")}`;
-const processingUrl = moduleUrl(readFileSync("src/lib/photo-processing.ts", "utf8"));
-const rendererUrl = moduleUrl(readFileSync("src/lib/photo-preview.ts", "utf8")
-  .replace('from "./photo-processing"', `from "${processingUrl}"`));
+const processingUrl = browserModuleUrl("src/lib/photo-processing.ts");
+const rendererUrl = browserModuleUrl("src/lib/photo-preview.ts");
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_PATH || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
   headless: true,
@@ -42,11 +38,17 @@ try {
     patches();
     // All camera input is generated from a local synthetic canvas.
     const video = document.createElement("video"); video.muted = true; video.playsInline = true;
+    // The callback already queued when a canvas changes can describe the old
+    // video frame. Wait for the next submitted frame before comparing pixels.
+    async function settleSourceFrame() {
+      await new Promise((resolve) => video.requestVideoFrameCallback(resolve));
+      await new Promise((resolve) => video.requestVideoFrameCallback(resolve));
+    }
     let pumpRequest = 0;
     function pump() { sourceContext.drawImage(source, 0, 0); pumpRequest = requestAnimationFrame(pump); }
     pumpRequest = requestAnimationFrame(pump);
     const stream = source.captureStream(30); video.srcObject = stream; await video.play();
-    await new Promise((resolve) => video.requestVideoFrameCallback(resolve));
+    await settleSourceFrame();
     const gpu = canvas(640, 480); gpu.style.width = "640px"; gpu.style.height = "480px";
     document.body.append(gpu);
     const renderer = createPhotoPreviewRenderer(gpu, "vintage-bw-film");
@@ -107,7 +109,7 @@ try {
     // A low-contrast edge checks that preview detail enhancement is restrained.
     sourceContext.fillStyle = "rgb(90,90,90)"; sourceContext.fillRect(0, 0, 480, 540);
     sourceContext.fillStyle = "rgb(150,150,150)"; sourceContext.fillRect(480, 0, 480, 540);
-    await new Promise((resolve) => video.requestVideoFrameCallback(resolve));
+    await settleSourceFrame();
     const gpuEdge = gpuPixels(); const cpuEdge = cpuPixels();
     const edgeValues = (photo) => [300, 318, 319, 320, 321, 340].map((x) => region(photo, x, 180, 1, 120)[1]);
     const gpuEdgeValues = edgeValues(gpuEdge); const cpuEdgeValues = edgeValues(cpuEdge);
@@ -132,7 +134,7 @@ try {
       });
       restored = renderer.render(video);
     }
-    patches(); await new Promise((resolve) => video.requestVideoFrameCallback(resolve));
+    patches(); await settleSourceFrame();
     gpuPixels(); // Leave the side-by-side fixture visible for a review screenshot.
     const unavailable = canvas(4, 3); unavailable.getContext = () => null;
     const nativeFallback = createPhotoPreviewRenderer(unavailable, "vintage-bw-film") === null;

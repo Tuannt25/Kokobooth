@@ -5,10 +5,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePhotobooth } from "@/hooks/use-photobooth";
 import { useFilteredPreview } from "@/hooks/use-filtered-preview";
+import { useMemeSession } from "@/hooks/use-meme-session";
+import { createMemeStripSvg } from "@/lib/meme-strip";
 import { createStripSvg, exportStrip } from "@/lib/frame";
+import { DEFAULT_FRAME_ID, FRAME_OPTIONS, type FrameId } from "@/lib/frame-style";
 import {
   DEFAULT_PHOTO_FILTER,
   PHOTO_FILTER_PRESETS,
+  type PhotoFilterId,
 } from "@/lib/photo-processing";
 import { Icon } from "./icon";
 import { FestiveLights } from "./festive-lights";
@@ -19,6 +23,11 @@ import {
 } from "./christmas-surround";
 
 export function Photobooth() {
+  const [frameId, setFrameId] = useState<FrameId>(DEFAULT_FRAME_ID);
+  const [beautyEnabled, setBeautyEnabled] = useState(false);
+  const activeFilter: PhotoFilterId = beautyEnabled
+    ? "koreanSoftBeauty"
+    : DEFAULT_PHOTO_FILTER;
   const {
     videoRef,
     phase,
@@ -34,10 +43,16 @@ export function Photobooth() {
     cancelOpening,
     acceptPhoto,
     retakePhoto,
-  } = usePhotobooth();
+  } = usePhotobooth(activeFilter);
   const previewRef = useRef<HTMLCanvasElement>(null);
-  useFilteredPreview(videoRef, previewRef, cameraReady && !pendingPhoto, DEFAULT_PHOTO_FILTER);
+  useFilteredPreview(
+    videoRef,
+    previewRef,
+    cameraReady && !pendingPhoto,
+    activeFilter,
+  );
   const [exporting, setExporting] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const exportingRef = useRef(false);
   const [downloadError, setDownloadError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -50,27 +65,32 @@ export function Photobooth() {
     },
     [],
   );
-  const strip = useMemo(() => createStripSvg(photos), [photos]);
   const complete = phase === "complete";
+  const meme = useMemeSession(photos, complete, frameId);
+  const strip = useMemo(() => createStripSvg(photos, undefined, 1, frameId), [photos, frameId]);
+  const memeStrip = useMemo(() => meme.enabled ? createMemeStripSvg(photos, meme.assets, false, 1, frameId) : "", [meme.enabled, photos, meme.assets, frameId]);
+  const waitingForMeme = meme.enabled && (!meme.ready || (complete && !meme.composite));
   const taking = phase === "countdown";
   const opening = phase === "opening";
   const reviewing = Boolean(pendingPhoto);
   useEffect(() => {
-    if (phase === "review") keepButtonRef.current?.focus({ preventScroll: true });
+    if (phase === "review")
+      keepButtonRef.current?.focus({ preventScroll: true });
   }, [phase, pendingPhoto]);
 
   async function download(bundle = false) {
-    if (exportingRef.current || photos.length !== 4) return;
+    if (exportingRef.current || printing || photos.length !== 4) return;
     exportingRef.current = true;
     setExporting(true);
     setDownloadError("");
     try {
-      const blob = bundle
-        ? await (await import("@/lib/photo-download")).exportPhotoBundle(photos)
-        : await exportStrip(photos);
+      if (meme.enabled && !meme.composite) throw new Error("Dải meme chưa sẵn sàng.");
+      const blob = meme.enabled ? meme.composite!.blob : bundle
+        ? await (await import("@/lib/photo-download")).exportPhotoBundle(photos, frameId)
+        : await exportStrip(photos, frameId);
       if (savedUrl.current) URL.revokeObjectURL(savedUrl.current);
-      const url = URL.createObjectURL(blob);
-      savedUrl.current = url;
+      const url = meme.enabled ? meme.composite!.url : URL.createObjectURL(blob);
+      savedUrl.current = meme.enabled ? null : url;
       const link = document.createElement("a");
       link.href = url;
       const today = new Date();
@@ -79,7 +99,7 @@ export function Photobooth() {
         String(today.getMonth() + 1).padStart(2, "0"),
         String(today.getDate()).padStart(2, "0"),
       ].join("-");
-      link.download = `kokobooth-noel-${localDate}.${bundle ? "zip" : "png"}`;
+      link.download = `kokobooth-${meme.enabled ? "meme" : "noel"}-${localDate}.${bundle && !meme.enabled ? "zip" : "png"}`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -95,6 +115,7 @@ export function Photobooth() {
   }
 
   function restart() {
+    if (exportingRef.current || printing) return;
     if (savedUrl.current) {
       URL.revokeObjectURL(savedUrl.current);
       savedUrl.current = null;
@@ -103,9 +124,36 @@ export function Photobooth() {
     setSaved(false);
     setDownloadError("");
     setConfirmRestart(false);
+    if (meme.enabled) meme.newRound();
   }
 
-  const actionLabel = complete
+  async function printMeme() {
+    if (!meme.composite || exporting || printing) return;
+    setPrinting(true);
+    try {
+      const image = new Image(); image.src = meme.composite.url;
+      await image.decode();
+      document.body.dataset.memePrint = "true";
+      window.print();
+    } catch {
+      delete document.body.dataset.memePrint;
+      setDownloadError("Chưa mở được bản in. Bạn có thể lưu PNG để in từ trình xem ảnh.");
+    } finally { setPrinting(false); }
+  }
+
+  function chooseFrame(next: FrameId) {
+    if (exportingRef.current || printing || frameId === next) return;
+    setFrameId(next);
+    setSaved(false);
+    setDownloadError("");
+  }
+  useEffect(() => {
+    const cleanupPrint = () => { delete document.body.dataset.memePrint; };
+    window.addEventListener("afterprint", cleanupPrint);
+    return () => { window.removeEventListener("afterprint", cleanupPrint); cleanupPrint(); };
+  }, []);
+
+  const actionLabel = meme.loading ? "Đang tải meme…" : meme.composing ? "Đang ghép ảnh…" : complete
     ? exporting
       ? "Đang tạo ảnh…"
       : "Lưu dải ảnh"
@@ -114,14 +162,16 @@ export function Photobooth() {
       : taking
         ? "Đang chụp…"
         : reviewing
-          ? photos.length === 3 ? "Giữ & hoàn tất" : "Giữ & chụp tiếp"
-        : !cameraReady
-          ? phase === "idle"
-            ? "Bật camera"
-            : "Kết nối lại camera"
-          : photos.length
-            ? "Tiếp tục chụp"
-            : "Chụp ảnh đầu tiên";
+          ? photos.length === 3
+            ? "Giữ & hoàn tất"
+            : "Giữ & chụp tiếp"
+          : !cameraReady
+            ? phase === "idle"
+              ? "Bật camera"
+              : "Kết nối lại camera"
+            : photos.length
+              ? "Tiếp tục chụp"
+              : "Chụp ảnh đầu tiên";
   const stageLabel = complete
     ? "Bốn khoảnh khắc của bạn"
     : taking
@@ -151,7 +201,10 @@ export function Photobooth() {
               <ol>
                 <li>Bật camera và tìm góc thật xinh.</li>
                 <li>Mỗi ảnh đếm 5 giây. Xem lại rồi giữ ảnh hoặc chụp lại.</li>
-                <li>Lưu dải ảnh có khung, từng ảnh riêng hoặc tất cả trong một file ZIP.</li>
+                <li>
+                  Lưu dải ảnh có khung, từng ảnh riêng hoặc tất cả trong một
+                  file ZIP.
+                </li>
               </ol>
               <p>
                 Ảnh chỉ nằm trong phiên này. Nhớ tải về trước khi đóng trang
@@ -182,6 +235,26 @@ export function Photobooth() {
 
             <div className="camera-frame-wrap">
               <CameraSanta />
+              <button
+                type="button"
+                className="beauty-toggle"
+                data-testid="korean-beauty-toggle"
+                aria-label="Korean Beauty"
+                aria-pressed={beautyEnabled}
+                aria-describedby="beauty-filter-note"
+                title="Áp dụng cho camera và các lần chụp tiếp theo. Ảnh đã chụp giữ nguyên."
+                onClick={() => setBeautyEnabled((enabled) => !enabled)}
+              >
+                <Icon name="sparkle" />
+                <span>Bật màu</span>
+                <span className="beauty-toggle-state" aria-hidden="true">
+                  {beautyEnabled ? "Bật" : "Tắt"}
+                </span>
+              </button>
+              <span id="beauty-filter-note" className="visually-hidden">
+                Áp dụng cho camera và các lần chụp tiếp theo. Ảnh đã chụp giữ
+                nguyên.
+              </span>
               <div
                 className={`camera-stage ${cameraReady ? "is-live" : ""} ${complete ? "is-complete" : ""}`}
                 data-phase={phase}
@@ -190,8 +263,7 @@ export function Photobooth() {
                   ref={videoRef}
                   className="camera-video"
                   style={{
-                    filter:
-                      PHOTO_FILTER_PRESETS[DEFAULT_PHOTO_FILTER].fallbackFilter,
+                    filter: PHOTO_FILTER_PRESETS[activeFilter].fallbackFilter,
                   }}
                   poster="/camera-poster.svg"
                   autoPlay
@@ -203,12 +275,16 @@ export function Photobooth() {
                 <canvas
                   ref={previewRef}
                   className="camera-filter-preview"
-                  data-preset={DEFAULT_PHOTO_FILTER}
+                  data-preset={activeFilter}
                   hidden={!cameraReady || reviewing}
                   aria-hidden="true"
                 />
 
-                {complete ? (
+                {complete && meme.enabled && meme.composite ? (
+                  <div className="meme-camera-result">
+                    <img src={meme.composite.url} width={meme.composite.width} height={meme.composite.height} alt="Thành phẩm gồm bốn ảnh của bạn bên trái và bốn meme bên phải" />
+                  </div>
+                ) : complete ? (
                   <div className="contact-sheet" aria-label="Bốn ảnh vừa chụp">
                     {photos.map((photo, index) => (
                       <figure key={photo.capturedAt}>
@@ -223,7 +299,10 @@ export function Photobooth() {
                     ))}
                   </div>
                 ) : pendingPhoto ? (
-                  <div className="photo-review" aria-label={`Xem lại ảnh ${photos.length + 1} trên 4`}>
+                  <div
+                    className="photo-review"
+                    aria-label={`Xem lại ảnh ${photos.length + 1} trên 4`}
+                  >
                     <img
                       className="photo-review-image"
                       src={pendingPhoto.dataUrl}
@@ -278,9 +357,9 @@ export function Photobooth() {
                     </div>
                     <span
                       className="camera-treatment"
-                      title={PHOTO_FILTER_PRESETS[DEFAULT_PHOTO_FILTER].name}
+                      title={PHOTO_FILTER_PRESETS[activeFilter].name}
                     >
-                      Trắng đen
+                      {beautyEnabled ? "Beauty" : "Trắng đen"}
                     </span>
                   </>
                 )}
@@ -307,11 +386,15 @@ export function Photobooth() {
             {reviewing && (
               <div className="review-decision" aria-labelledby="review-title">
                 <h3 id="review-title">Giữ ảnh này nhé?</h3>
-                <p>Ảnh {photos.length + 1}/4. Chụp lại nếu bạn muốn đổi dáng.</p>
+                <p>
+                  Ảnh {photos.length + 1}/4. Chụp lại nếu bạn muốn đổi dáng.
+                </p>
               </div>
             )}
 
-            <div className={`camera-controls ${reviewing ? "is-reviewing" : ""}`}>
+            <div
+              className={`camera-controls ${reviewing ? "is-reviewing" : ""}`}
+            >
               <div
                 className="capture-progress"
                 aria-label={`Đã chụp ${photos.length} trên 4 ảnh`}
@@ -341,17 +424,23 @@ export function Photobooth() {
                 <span>
                   {complete
                     ? "Đủ bốn khoảnh khắc rồi."
-                    : reviewing ? `Đã giữ ${photos.length}/4 ảnh.` : "Bốn dáng, một câu chuyện."}
+                    : reviewing
+                      ? `Đã giữ ${photos.length}/4 ảnh.`
+                      : "Bốn dáng, một câu chuyện."}
                 </span>
               </div>
-              <div className={`action-group ${reviewing ? "review-actions" : ""}`}>
+              <div
+                className={`action-group ${reviewing ? "review-actions" : ""}`}
+              >
                 {reviewing && (
                   <button
                     type="button"
                     className="button button-secondary"
                     data-testid="retake-photo"
                     disabled={opening}
-                    onClick={() => cameraReady ? void retakePhoto() : void openCamera()}
+                    onClick={() =>
+                      cameraReady ? void retakePhoto() : void openCamera()
+                    }
                   >
                     <Icon name="refresh" />
                     {cameraReady ? "Chụp lại" : "Bật camera để chụp lại"}
@@ -374,27 +463,31 @@ export function Photobooth() {
                   className="button button-primary"
                   ref={keepButtonRef}
                   data-testid={reviewing ? "keep-photo" : undefined}
-                  disabled={taking || opening || exporting}
-                  aria-busy={opening || exporting}
+                  disabled={taking || opening || exporting || printing || waitingForMeme}
+                  aria-busy={opening || exporting || meme.loading || meme.composing}
                   onClick={() =>
                     complete
                       ? void download()
                       : reviewing
                         ? void acceptPhoto()
-                      : cameraReady
-                        ? void start()
-                        : void openCamera()
+                        : cameraReady
+                          ? void start()
+                          : void openCamera()
                   }
                 >
-                  <Icon name={complete ? "download" : reviewing ? "check" : "camera"} />
+                  <Icon
+                    name={
+                      complete ? "download" : reviewing ? "check" : "camera"
+                    }
+                  />
                   {actionLabel}
                 </button>
               </div>
             </div>
 
             <div className="session-feedback" aria-live="polite" role="status">
-              {message || downloadError ? (
-                <p className="error-message">{downloadError || message}</p>
+              {message || downloadError || meme.error ? (
+                <p className="error-message">{downloadError || message || meme.error}</p>
               ) : complete ? (
                 <p>
                   {saved
@@ -408,14 +501,26 @@ export function Photobooth() {
                 </p>
               )}
             </div>
+            <div className="meme-mode-controls">
+              <button type="button" className="button meme-mode-button" data-testid="meme-mode-toggle"
+                aria-pressed={meme.enabled}
+                disabled={taking || opening || exporting || photos.length > 0 || reviewing}
+                title={photos.length || reviewing ? "Chụp một dải mới trước khi đổi chế độ." : meme.enabled ? "Tắt chế độ Meme để chụp thường." : undefined}
+                onClick={meme.toggle}>
+                <Icon name="camera" />Chụp cùng Meme
+              </button>
+              {meme.enabled && <span className="meme-mode-note" role="status">{meme.loading ? "Đang tải 4 meme…" : meme.composing ? "Đang ghép đủ 8 ô…" : "Chế độ Meme · 4 ảnh + 4 meme"}</span>}
+              {meme.enabled && meme.error && <button type="button" className="text-button" data-testid="meme-retry" onClick={meme.retry}>Thử lại</button>}
+              {complete && meme.enabled && <button type="button" className="button button-secondary" data-testid="print-meme" disabled={!meme.composite || exporting || printing} onClick={() => void printMeme()}>In ảnh</button>}
+            </div>
             <span className="visually-hidden" role="status" aria-live="polite">
               {reviewing
                 ? `Ảnh ${photos.length + 1} đã chụp. Chọn giữ ảnh để tiếp tục hoặc chụp lại.`
                 : taking
-                ? `Đang chụp ảnh ${photos.length + 1} trên 4.`
-                : complete
-                  ? "Đã giữ đủ bốn ảnh. Bạn có thể tải dải ảnh, từng ảnh hoặc tất cả."
-                  : ""}
+                  ? `Đang chụp ảnh ${photos.length + 1} trên 4.`
+                  : complete
+                    ? "Đã giữ đủ bốn ảnh. Bạn có thể tải dải ảnh, từng ảnh hoặc tất cả."
+                    : ""}
             </span>
 
             {opening && (
@@ -427,8 +532,11 @@ export function Photobooth() {
                 Hủy mở camera
               </button>
             )}
-            {complete && (
-              <section className="download-options" aria-labelledby="download-heading">
+            {complete && !meme.enabled && (
+              <section
+                className="download-options"
+                aria-labelledby="download-heading"
+              >
                 <div className="download-heading">
                   <div>
                     <h3 id="download-heading">Lưu thêm từng khoảnh khắc</h3>
@@ -442,10 +550,13 @@ export function Photobooth() {
                     aria-busy={exporting}
                     onClick={() => void download(true)}
                   >
-                    <Icon name="download" />Lưu tất cả (.zip)
+                    <Icon name="download" />
+                    Lưu tất cả (.zip)
                   </button>
                 </div>
-                <p className="bundle-note">File ZIP gồm dải ảnh có khung và 4 ảnh riêng.</p>
+                <p className="bundle-note">
+                  File ZIP gồm dải ảnh có khung và 4 ảnh riêng.
+                </p>
                 <ol className="photo-downloads">
                   {photos.map((photo, index) => (
                     <li key={photo.capturedAt}>
@@ -456,7 +567,12 @@ export function Photobooth() {
                         download={`kokobooth-anh-${String(index + 1).padStart(2, "0")}-${photo.capturedAt}.png`}
                         aria-label={`Tải ảnh ${index + 1} riêng, định dạng PNG`}
                       >
-                        <img src={photo.dataUrl} width="96" height="72" alt="" />
+                        <img
+                          src={photo.dataUrl}
+                          width="96"
+                          height="72"
+                          alt=""
+                        />
                         <span>Ảnh 0{index + 1}</span>
                         <Icon name="download" />
                       </a>
@@ -469,7 +585,7 @@ export function Photobooth() {
               <button
                 type="button"
                 className="text-button retake-button"
-                disabled={exporting}
+                disabled={exporting || printing}
                 onClick={() => setConfirmRestart(true)}
               >
                 <Icon name="refresh" />
@@ -486,7 +602,7 @@ export function Photobooth() {
                   <button
                     type="button"
                     className="button button-secondary"
-                    disabled={exporting}
+                    disabled={exporting || printing}
                     onClick={() => setConfirmRestart(false)}
                   >
                     Giữ ảnh hiện tại
@@ -494,7 +610,7 @@ export function Photobooth() {
                   <button
                     type="button"
                     className="button button-secondary"
-                    disabled={exporting}
+                    disabled={exporting || printing}
                     onClick={restart}
                   >
                     Chụp lại
@@ -506,20 +622,30 @@ export function Photobooth() {
 
           <aside className="strip-section" aria-labelledby="strip-heading">
             <ChristmasSnow betweenSections />
-            <div className="region-heading">
-              <h2 id="strip-heading">Dải ảnh của bạn</h2>
+            <div className="region-heading frame-heading">
+              <h2 id="strip-heading" className="visually-hidden">Chọn khung ảnh</h2>
+              <div className="frame-options" role="group" aria-label="Chọn khung ảnh">
+                {FRAME_OPTIONS.map((frame, index) => (
+                  <button key={frame.id} type="button" className="frame-option"
+                    data-testid={`frame-option-${index + 1}`} aria-pressed={frameId === frame.id}
+                    title={frame.description} disabled={exporting || printing}
+                    onClick={() => chooseFrame(frame.id)}>{frame.label}</button>
+                ))}
+              </div>
               <span className="photo-count">{photos.length}/4</span>
             </div>
             <div className="strip-mat">
-              <div
-                className="strip-artwork"
+              {meme.enabled && meme.composite ? <img className="strip-artwork meme-artwork" data-testid="meme-composite-preview" data-frame-id={frameId} data-meme-ids={meme.selected.map((item) => item.id).join(",")} src={meme.composite.url} width={meme.composite.width} height={meme.composite.height} alt="Dải ảnh hoàn chỉnh 2 cột 4 hàng, cùng ảnh được tải và in" /> : <div
+                className={`strip-artwork ${meme.enabled ? "meme-artwork" : ""}`}
                 data-testid="strip-preview"
-                dangerouslySetInnerHTML={{ __html: strip }}
-              />
+                data-frame-id={frameId}
+                data-meme-ids={meme.enabled ? meme.selected.map((item) => item.id).join(",") : undefined}
+                dangerouslySetInnerHTML={{ __html: meme.enabled ? memeStrip : strip }}
+              />}
               <span className="mat-caption">Một mùa vui để giữ.</span>
             </div>
             <div className="frame-caption">
-              <span>Khung Giáng sinh</span>
+              <span>{FRAME_OPTIONS.find((frame) => frame.id === frameId)?.description}</span>
             </div>
           </aside>
         </div>
@@ -535,6 +661,9 @@ export function Photobooth() {
         <span></span>
         <span>Made by Koko and maahh G codex</span>
       </footer>
+      {meme.enabled && meme.composite && <section className="meme-print-sheet" aria-hidden="true">
+        <img data-testid="meme-print-image" data-frame-id={frameId} src={meme.composite.url} width={meme.composite.width} height={meme.composite.height} alt="Dải ảnh cùng Meme, 8 ô" />
+      </section>}
     </div>
   );
 }

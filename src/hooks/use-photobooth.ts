@@ -29,6 +29,8 @@ function cameraError(error: unknown): string {
 }
 
 export function usePhotobooth(preset: PhotoFilterId = DEFAULT_PHOTO_FILTER) {
+  const presetRef = useRef(preset);
+  useEffect(() => { presetRef.current = preset; }, [preset]);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const runRef = useRef<AbortController | null>(null);
@@ -138,7 +140,7 @@ export function usePhotobooth(preset: PhotoFilterId = DEFAULT_PHOTO_FILTER) {
       if (controller.signal.aborted || document.hidden) throw abortError();
       const video = videoRef.current;
       if (!video || !streamRef.current?.getVideoTracks().some((track) => track.readyState === "live")) throw new Error("Camera đã ngắt kết nối. Hãy kết nối lại để chụp tiếp.");
-      const photo = await captureVideoFrame(video, true, preset);
+      const photo = await captureVideoFrame(video, true, presetRef.current);
       if (!mountedRef.current || runRef.current !== controller || controller.signal.aborted || document.hidden) throw abortError();
       pendingPhotoRef.current = photo;
       setPendingPhoto(photo);
@@ -155,7 +157,7 @@ export function usePhotobooth(preset: PhotoFilterId = DEFAULT_PHOTO_FILTER) {
     } finally {
       if (runRef.current === controller) runRef.current = null;
     }
-  }, [preset, setPhase]);
+  }, [setPhase]);
 
   const acceptPhoto = useCallback(() => {
     const photo = pendingPhotoRef.current;

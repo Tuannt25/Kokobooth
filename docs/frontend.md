@@ -39,7 +39,7 @@ Client Components có thể tham gia quá trình render ban đầu trên máy ch
 | --- | --- |
 | Khu vực camera | Xin quyền video, hiển thị camera, xử lý trạng thái sẵn sàng hoặc lỗi. |
 | Bộ điều phối phiên chụp | Mỗi lượt 5 giây rồi duyệt ảnh; giữ mới tăng số ảnh, chụp lại chỉ thay ảnh đang duyệt. |
-| Bộ xử lý ảnh | Chuyển từng bức sang trắng đen; giữ quy tắc cắt và hướng ảnh nhất quán. |
+| Bộ xử lý ảnh | Dùng preset trắng đen mặc định hoặc Korean Beauty do người dùng bật; giữ quy tắc cắt và hướng ảnh nhất quán. |
 | Mô tả khung | Kích thước xuất, vị trí bốn ô ảnh, màu nền và tài nguyên trang trí. |
 | Bộ ghép thành phẩm | Ghép bốn ảnh cùng khung, dây đèn, quầng sáng và chữ. |
 | Khu vực kết quả | Tải PNG có khung, từng PNG riêng và một ZIP chứa cả năm file. |
@@ -67,7 +67,7 @@ Mã màu, font, độ dày viền, mật độ họa tiết và bố cục giao 
 
 - Dùng chung mô tả bố cục cho bản xem thành phẩm và ảnh xuất.
 - Giữ cùng hướng ảnh và vùng cắt giữa lúc canh hình, xem kết quả và tải về.
-- Áp dụng trắng đen vào từng bức ảnh; giữ màu nguyên bản của khung và đồ trang trí.
+- Áp dụng preset đang chọn vào từng bức ảnh; giữ màu nguyên bản của khung và đồ trang trí.
 - Ghép mọi chi tiết cần lưu, kể cả dây đèn và quầng sáng, vào Canvas cuối trước khi xuất.
 - Chuẩn bị đầy đủ tài nguyên khung và font trước khi tạo thành phẩm.
 - Tạo một PNG gồm cả bốn ảnh và khung bằng Canvas; khả năng xuất PNG được mô tả trong [tài liệu `toBlob()`](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/toBlob).
@@ -119,6 +119,14 @@ Các kiểm tra tự động trên Chromium dùng camera giả lập được gh
 
 Bản hiện tại xuất 1800 × 5400 pixel, camera xem trước như gương và ảnh xuất giữ cùng hướng. Preset vintage có hạt phim mịn; các ô đang chờ chụp không dùng ảnh minh họa.
 
+### Preset màu Korean Soft Beauty
+
+Preset `koreanSoftBeauty` là lựa chọn bổ sung, bật bằng nút **Bật màu** phía trên camera, mặc định tắt. Recipe theo mẫu studio mới giữ da kem đào, đen gần trung tính, highlight mềm và texture rất nhẹ; bỏ ám plum/rose và grain mạnh của bản trước. `photo-processing.ts` xử lý màu và làm mịn theo vùng da trên Canvas; `korean-beauty-shader.ts` dùng cùng cấu hình và soft toe cho WebGL preview. Hai preset trắng đen giữ nguyên.
+
+Hook chụp lấy preset mới nhất khi kết thúc lượt đếm. Ảnh đã chụp được lưu thành PNG và không đổi khi chuyển nút; ghép khung/tải riêng/ZIP không xử lý lại màu. Beauty giữ độ phân giải vùng cắt 4:3 gốc từ camera; kích thước và vị trí bốn ô cùng dải PNG không đổi. Không dùng AI, upload hoặc backend mới.
+
+Xem [phân tích ảnh mẫu, file thay đổi, kiểm chứng và giới hạn](./korean-soft-beauty.md). Khi WebGL không khả dụng, video CSS chỉ gần đúng màu và sáng; PNG vẫn dùng đầy đủ bộ xử lý Beauty.
+
 ## 9. Preset classic được giữ nguyên từ bản trước
 
 - Preset `classic` trong `photo-processing.ts` giữ tông tương phản 1.18 và độ sáng 0.99 đã điều chỉnh theo ảnh tham chiếu trắng đen trước đó.
@@ -161,3 +169,11 @@ Bổ sung `christmas-surround.tsx` với minh họa vintage nền trong suốt. 
 Tuyết tĩnh gồm 20 bông ở lề và 8 bông trong khoảng trống giữa camera với dải ảnh. Ở bố cục một cột, thay dải tuyết giữa hai cột bằng 3 bông trong khoảng cách giữa hai phần. Tuyết nhỏ hơn khi khoảng giữa hai cột hẹp, không đụng các khung, thông báo hoặc điều khiển.
 
 Trang trí không bắt click, được ẩn khỏi trình đọc màn hình và dùng `next/image` để tối ưu ảnh. Không có hiệu ứng tuyết rơi liên tục. Ảnh nguồn và prompt tạo bằng image_gen được ghi trong [christmas-illustrations.md](./christmas-illustrations.md).
+
+## 12. Chụp cùng Meme
+
+Chế độ bổ sung dùng `use-meme-session.ts` để chọn bốn meme một lần mỗi lượt từ manifest tự sinh. Chỉ bốn WebP được chọn được tải; không tải ảnh gốc hoặc toàn thư viện. Sharp tối ưu ảnh trong bước chuẩn bị dev/build, giữ bản gốc và tỉ lệ nội dung.
+
+Luồng chụp dùng lại camera, bộ lọc, đếm 5 giây và duyệt từng ảnh hiện có. `meme-strip.ts` ghép hai cột × bốn hàng, ảnh người dùng bên trái; meme bên phải được co giãn toàn ảnh vào cùng ô 4:3 theo yêu cầu cập nhật, không crop mất chữ. Sau khi giữ đủ bốn ảnh, mã hóa PNG một lần rồi dùng chung cho preview, tải và in. Frame 1 xuất meme 3240 × 5400 và thường 1800 × 5400; Frame 2/3 đã thu gọn phần viền theo yêu cầu mới, xuất meme 3000 × 4575 và thường 1560 × 4575. Mỗi ô trong file vẫn 1380 × 1035; tải riêng/ZIP giữ nguyên. Kích thước theo frame lấy từ `getStripLayout`, xem [frame-styles.md](./frame-styles.md).
+
+Nút chế độ nằm dưới thông báo camera, khóa khi đã có ảnh. Thành phẩm meme có nút in riêng và CSS trang A4 chỉ hiện ảnh ghép. Không sửa header/footer hoặc hình học camera; điều khiển mới tăng chiều cao phần dưới camera. Xem [tài liệu triển khai và kiểm tra](./meme-mode.md).

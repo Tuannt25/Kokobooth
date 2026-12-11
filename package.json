@@ -3,14 +3,23 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/prepare-memes.mjs",
     "dev": "next dev --hostname 0.0.0.0",
+    "prebuild": "node scripts/prepare-memes.mjs",
     "build": "next build",
     "start": "next start --hostname 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test:e2e": "node scripts/test-photobooth.mjs",
     "test:image": "node --experimental-strip-types scripts/test-photo-processing.mjs",
-    "test:preview": "node scripts/test-preview.mjs"
+    "test:preview": "node scripts/test-preview.mjs",
+    "test:beauty": "node --experimental-strip-types scripts/test-korean-beauty.mjs",
+    "test:beauty-grain": "node --experimental-strip-types scripts/test-beauty-grain.mjs",
+    "test:beauty-preview": "node scripts/test-beauty-preview.mjs",
+    "memes:prepare": "node scripts/prepare-memes.mjs",
+    "test:memes": "node scripts/test-memes.mjs",
+    "test:memes-browser": "node scripts/test-meme-mode.mjs",
+    "test:frames": "node scripts/test-frame-options.mjs"
   },
   "dependencies": {
     "@fontsource-variable/anybody": "latest",
@@ -18,7 +27,8 @@
     "fflate": "0.8.4",
     "next": "16.5.1",
     "react": "latest",
-    "react-dom": "latest"
+    "react-dom": "latest",
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "latest",

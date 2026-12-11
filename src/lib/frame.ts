@@ -1,4 +1,5 @@
 import { applyPhotoFilter, DEFAULT_PHOTO_FILTER, getCaptureGeometry, type PhotoFilterId } from "./photo-processing";
+import { DEFAULT_FRAME_ID, renderFrameBackground, type FrameId } from "./frame-style";
 
 export const STRIP_WIDTH = 1200;
 export const STRIP_HEIGHT = 3600;
@@ -8,6 +9,14 @@ export const EXPORT_HEIGHT = STRIP_HEIGHT * EXPORT_SCALE;
 export const PHOTO_WIDTH = 920;
 export const PHOTO_HEIGHT = 690;
 export const PHOTO_Y = [240, 960, 1680, 2400] as const;
+
+/** Frames 2/3 trim paper only; photo dimensions, row gaps and export scale stay fixed. */
+export function getStripLayout(frameId: FrameId, meme = false) {
+  if (frameId === DEFAULT_FRAME_ID) {
+    return { width: meme ? 2160 : STRIP_WIDTH, height: STRIP_HEIGHT, photoX: 140, memeX: 1100, photoY: PHOTO_Y };
+  }
+  return { width: meme ? 2000 : 1040, height: 3050, photoX: 60, memeX: 1020, photoY: PHOTO_Y.map((y) => y - 180) };
+}
 
 export type CapturedPhoto = { dataUrl: string; capturedAt: number };
 
@@ -37,11 +46,22 @@ export function framePalette(resolved = false): Palette {
   ])) as Palette;
 }
 
-function bulb(x: number, y: number, angle: number, color: string, palette: Palette) {
+export function bulb(x: number, y: number, angle: number, color: string, palette: Palette) {
   return `<g transform="translate(${x} ${y}) rotate(${angle})"><ellipse cy="14" rx="27" ry="33" fill="${color}" opacity=".32" filter="url(#light-glow)"/><path d="M-6 0h12v8H-6z" fill="${palette.wire}"/><ellipse cy="24" rx="12" ry="18" fill="${color}"/><ellipse cx="-3" cy="20" rx="4" ry="9" fill="${palette.core}" opacity=".8"/></g>`;
 }
 
-export function createStripSvg(photos: CapturedPhoto[], palette = framePalette(), outputScale = 1): string {
+export function createStripSvg(photos: CapturedPhoto[], palette = framePalette(), outputScale = 1, frameId: FrameId = DEFAULT_FRAME_ID): string {
+  if (frameId !== DEFAULT_FRAME_ID) {
+    const layout = getStripLayout(frameId);
+    const slots = layout.photoY.map((y, index) => {
+      const image = photos[index];
+      return `<g><rect x="${layout.photoX}" y="${y}" width="${PHOTO_WIDTH}" height="${PHOTO_HEIGHT}" fill="#12110f"/>${image
+        ? `<image href="${escapeXml(image.dataUrl)}" x="${layout.photoX}" y="${y}" width="${PHOTO_WIDTH}" height="${PHOTO_HEIGHT}" preserveAspectRatio="xMidYMid slice"/>`
+        : ""}</g>`;
+    }).join("");
+    const photoSlots = layout.photoY.map((y) => ({ x: layout.photoX, y, width: PHOTO_WIDTH, height: PHOTO_HEIGHT }));
+    return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${layout.width * outputScale}" height="${layout.height * outputScale}" viewBox="0 0 ${layout.width} ${layout.height}" role="img" aria-label="Dải ảnh, đã chụp ${photos.length} trên 4 ảnh">${renderFrameBackground(frameId, layout.width, layout.height, photoSlots)}${slots}</svg>`;
+  }
   const colors = [palette.warm, palette.bulbRed, palette.warm, palette.green];
   const bulbs = Array.from({ length: 11 }, (_, index) => {
     const y = 220 + index * 290;
@@ -79,7 +99,9 @@ export async function captureVideoFrame(video: HTMLVideoElement, mirrored: boole
   if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) {
     throw new Error("Camera chưa có hình. Hãy kết nối lại rồi thử tiếp.");
   }
-  const geometry = getCaptureGeometry(video.videoWidth, video.videoHeight, PHOTO_WIDTH * EXPORT_SCALE, PHOTO_HEIGHT * EXPORT_SCALE);
+  const geometry = preset === "koreanSoftBeauty"
+    ? getCaptureGeometry(video.videoWidth, video.videoHeight, video.videoHeight * PHOTO_WIDTH / PHOTO_HEIGHT, video.videoHeight)
+    : getCaptureGeometry(video.videoWidth, video.videoHeight, PHOTO_WIDTH * EXPORT_SCALE, PHOTO_HEIGHT * EXPORT_SCALE);
   const canvas = document.createElement("canvas");
   canvas.width = geometry.width;
   canvas.height = geometry.height;
@@ -91,7 +113,7 @@ export async function captureVideoFrame(video: HTMLVideoElement, mirrored: boole
   context.drawImage(video, geometry.sourceX, geometry.sourceY, geometry.sourceWidth, geometry.sourceHeight, 0, 0, canvas.width, canvas.height);
   const image = context.getImageData(0, 0, canvas.width, canvas.height);
   const capturedAt = Date.now();
-  applyPhotoFilter(image, preset, { seed: capturedAt });
+  applyPhotoFilter(image, preset, { seed: capturedAt, filmGrain: true });
   context.putImageData(image, 0, 0);
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("Chưa ghi được ảnh. Hãy thử chụp lại.")), "image/png"));
   const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -103,23 +125,29 @@ export async function captureVideoFrame(video: HTMLVideoElement, mirrored: boole
   return { dataUrl, capturedAt };
 }
 
-export async function exportStrip(photos: CapturedPhoto[]): Promise<Blob> {
+export async function exportStrip(photos: CapturedPhoto[], frameId: FrameId = DEFAULT_FRAME_ID): Promise<Blob> {
   if (photos.length !== 4) throw new Error("Cần đủ bốn ảnh để tạo dải ảnh.");
   await document.fonts.ready;
-  const source = new Blob([createStripSvg(photos, framePalette(true), EXPORT_SCALE)], { type: "image/svg+xml;charset=utf-8" });
+  const layout = getStripLayout(frameId);
+  return exportSvgToPng(createStripSvg(photos, framePalette(true), EXPORT_SCALE, frameId), layout.width * EXPORT_SCALE, layout.height * EXPORT_SCALE);
+}
+
+/** Shared rasterizer. Frames supply embedded local images, never remote URLs. */
+export async function exportSvgToPng(svg: string, width: number, height: number): Promise<Blob> {
+  const source = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
   const url = URL.createObjectURL(source);
   try {
     const image = new Image();
     image.src = url;
     await image.decode();
     const canvas = document.createElement("canvas");
-    canvas.width = EXPORT_WIDTH;
-    canvas.height = EXPORT_HEIGHT;
+    canvas.width = width;
+    canvas.height = height;
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Chưa tạo được file ảnh. Bạn hãy thử tải lại ảnh.");
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = "high";
-    context.drawImage(image, 0, 0, EXPORT_WIDTH, EXPORT_HEIGHT);
+    context.drawImage(image, 0, 0, width, height);
     return await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Chưa tạo được PNG. Hãy thử lại.")), "image/png"));
   } finally { URL.revokeObjectURL(url); }
 }

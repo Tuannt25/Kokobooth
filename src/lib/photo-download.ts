@@ -1,5 +1,6 @@
 import { zipSync } from "fflate";
 import { exportStrip, type CapturedPhoto } from "./frame";
+import { DEFAULT_FRAME_ID, type FrameId } from "./frame-style";
 
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 const PNG_END = [0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130];
@@ -32,12 +33,12 @@ function capturedPngBytes(photo: CapturedPhoto): Uint8Array {
 }
 
 /** Keep captured PNG bytes intact; the existing exporter creates the framed PNG. */
-export async function exportPhotoBundle(photos: CapturedPhoto[]): Promise<Blob> {
+export async function exportPhotoBundle(photos: CapturedPhoto[], frameId: FrameId = DEFAULT_FRAME_ID): Promise<Blob> {
   if (photos.length !== 4) throw new Error("Cần giữ đủ bốn ảnh để tải trọn bộ.");
 
   // Only local capture data is accepted. No network request or image re-encoding.
   const individualPhotos = photos.map(capturedPngBytes);
-  const strip = await exportStrip(photos);
+  const strip = await exportStrip(photos, frameId);
   const files: Record<string, Uint8Array> = {
     "kokobooth-strip.png": new Uint8Array(await strip.arrayBuffer()),
   };

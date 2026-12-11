@@ -5,6 +5,7 @@ import {
   VINTAGE_FILM_SETTINGS,
   type PhotoFilterId,
 } from "./photo-processing";
+import { createKoreanBeautyPreviewRenderer } from "./korean-beauty-shader";
 
 export type PhotoPreviewRenderer = {
   render: (video: HTMLVideoElement) => boolean;
@@ -121,6 +122,7 @@ type Resources = {
 
 /** Preview never reads pixels back to the CPU. Final captures use the full-size CPU processor. */
 export function createPhotoPreviewRenderer(canvas: HTMLCanvasElement, preset: PhotoFilterId): PhotoPreviewRenderer | null {
+  if (preset === "koreanSoftBeauty") return createKoreanBeautyPreviewRenderer(canvas);
   let gl: WebGLRenderingContext | null;
   try {
     gl = canvas.getContext("webgl", {
