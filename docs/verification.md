@@ -2,6 +2,25 @@
 
 Ngày: 10/12/2026 (Asia/Saigon).
 
+## Kiểm tra toàn bộ PC/điện thoại và khựng khung hình — 14/12/2026
+
+- Đạt 12 lượt kiểm tra chức năng trên PC, Android và iPhone giả lập: luồng chụp/duyệt/chụp lại/gián đoạn, ba frame, meme, lỗi và thử lại, PNG từng ảnh/dải/ZIP, bản in PDF và bộ màu.
+- Phát hiện ảnh trắng đen trên điện thoại còn lọc trên luồng giao diện khi hết đếm. Chỉ chuyển nhánh này sang Worker sẵn có; PC trắng đen, recipe màu/độ nét, preview shader, crop, mirror và độ phân giải giữ nguyên.
+- Trong mô phỏng CPU 4×, ngắt timer khi xử lý ảnh trắng đen giảm 718 → 139 ms ở Android và 386 → 126 ms ở iPhone. Preview khi đếm khoảng 28–30 fps và theo sát nguồn. PC trắng đen vẫn có tác vụ khoảng 245 ms lúc xử lý ảnh, giữ nguyên theo yêu cầu; không tuyên bố hết mọi khựng trên mọi máy.
+- Ba đường Worker thật, thiếu OffscreenCanvas và Worker lỗi đều giữ đúng pixel đối chiếu (sai lệch 0) và độ phân giải của cả trắng đen/màu. Đường dự phòng khi Worker lỗi hoàn toàn vẫn có thể chặn giao diện lâu hơn, khoảng 651 ms cho màu trong fixture.
+- Chi tiết phạm vi, số đo, giới hạn và artifact: [báo cáo kiểm tra toàn bộ](./device-audit-2026-12-14.md). Toàn bộ camera là tổng hợp; kiểm tra phone dùng Chrome giả lập, chưa xác nhận native Safari hoặc thiết bị thật.
+
+## Sửa lỗi thành phẩm chỉ có khung trên điện thoại — 14/12/2026
+
+- Theo yêu cầu tiếp theo, chỉ bật bản sửa trên iPhone/iPad/Android. PC giữ preview SVG thường và hàm xuất SVG → Canvas → PNG cũ; nhận diện theo thiết bị, không theo viewport. `test:mobile-export` đối chiếu byte với bộ ghép PC gốc dưới cùng mô phỏng lỗi, cùng các trường hợp Windows, Windows cảm ứng, Mac, Android, iPhone và iPad dùng UA máy tính.
+- Trên thiết bị di động, thay bước vẽ một SVG chứa ảnh lồng bằng giải mã PNG/WebP rồi vẽ trực tiếp từng ô. SVG chỉ còn trang trí vector; texture giấy cũng được vẽ riêng. Canvas ghép từng dải 512 px với đệm 64 px mỗi phía, mã hóa PNG liên tục bằng `fflate`, giữ nguyên độ phân giải của cả ba frame.
+- Trên điện thoại, chụp thường và meme dùng PNG đã ghép cho bản xem và tải; ZIP thường tái sử dụng chính PNG đó. Trong lúc ghép, chặn lưu/in; nếu lỗi vẫn giữ bốn ảnh và cho thử lại. Hủy tác vụ cũ khi đổi frame để tránh nhiều renderer giữ ảnh giải mã cùng lúc.
+- `test:mobile-export` qua: mô phỏng SVG giải mã thành công nhưng bỏ toàn bộ ảnh, tái hiện PNG chỉ còn khung ở luồng cũ. Luồng mới giữ đúng từng nguồn ở tất cả 4/8 ô của ba frame, cả texture giấy, khi đồng thời giới hạn Canvas tối đa 4096 px mỗi cạnh và 16.777.216 pixel. PNG vẫn giữ đủ kích thước gốc; ảnh hỏng bị từ chối, hủy ghép dừng ở band kế tiếp và giải phóng Canvas.
+- Sau khi tách thiết bị, `test:frames` qua trên PC với cả ba frame, chụp thường/meme: preview SVG thường giữ đủ ảnh, ZIP giữ bốn ảnh gốc và đúng frame; các ô ảnh không đổi giữa Frame 2/3. Đổi frame nhanh không trả thành phẩm meme cũ; in PDF Frame 2/3 một trang có đủ tám ô.
+- `test:memes-browser` qua lỗi Canvas và HTTP 503, giữ ảnh và bộ meme cũ khi thử lại. Từng ô được đối chiếu với đúng nguồn; PNG tải khớp preview, bản in dùng cùng URL và PDF đủ 3240 × 5400 px.
+- Luồng UI production được chụp bằng camera tổng hợp, giả lập UA/viewport/touch của Android và iPhone, đồng thời mô phỏng lỗi SVG và giới hạn Canvas. Cả hai hoàn tất bốn lượt riêng, hiện PNG đủ ảnh, tải đúng byte của preview, 1800 × 5400 px; các vùng đối chiếu của cả bốn ô khớp nguồn (sai lệch 0), không lỗi JavaScript. Báo cáo: `.hallmark/test-results/device-photo-flow/results.json`. Đây vẫn là Chrome giả lập thiết bị, không phải Safari bản địa.
+- Lint, TypeScript và production build qua. Toàn bộ kiểm tra dùng Chrome với ảnh/camera tổng hợp; viewport nhỏ không thay thế kiểm tra Safari/iPhone và Android thật. Chưa xác minh hộp thoại lưu/in bản địa trên thiết bị vật lý. Báo cáo và ảnh trong `.hallmark/test-results/{mobile-export,frames,memes}/` và `results.json`, không đưa vào Git.
+
 ## Da sáng và mịn tự nhiên trong Bật màu — 11/12/2026
 
 - Chỉnh đúng hai hệ số: sáng da 0.045 → 0.075, trộn mịn 0.28 → 0.38. Không đổi nhận diện da theo màu, bão hòa, highlight, công thức bảo vệ cạnh, tăng nét, hạt hoặc luồng worker/preview thích ứng; không thêm AI hay biến dạng khuôn mặt.

@@ -4,8 +4,10 @@ import path from "node:path";
 import puppeteer from "puppeteer-core";
 import { installSyntheticCamera } from "./helpers/synthetic-camera.mjs";
 import { browserModuleUrl } from "./helpers/browser-module.mjs";
+import { configureTestDevice, deviceOutput, TEST_DEVICE } from "./helpers/test-device.mjs";
 
-const output = path.resolve(".hallmark/test-results/beauty");
+const output = path.resolve(...deviceOutput("beauty"));
+const preset = process.env.PERFORMANCE_PRESET || "koreanSoftBeauty";
 mkdirSync(output, { recursive: true });
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME_PATH || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
@@ -15,10 +17,13 @@ const processing = browserModuleUrl("src/lib/photo-processing.ts");
 const workerModule = browserModuleUrl("src/lib/photo-processing.worker.ts");
 const seed = 2026121101234, tests = [], errors = [];
 try {
-  for (const mode of ["worker", "pixels", "rejected"]) {
+  for (const mode of (process.env.PERFORMANCE_MODES || "worker,pixels,rejected").split(",")) {
+    console.log(JSON.stringify({ running: mode, preset, device: TEST_DEVICE }));
     const failWorker = mode === "rejected";
     const context = await browser.createBrowserContext(), page = await context.newPage();
     await page.setViewport({ width: 1440, height: 1000, deviceScaleFactor: 2 });
+    await configureTestDevice(page);
+    if (TEST_DEVICE === "desktop") await page.setViewport({ width: 1440, height: 1000, deviceScaleFactor: 2 });
     page.on("pageerror", (error) => errors.push(error.message));
     await installSyntheticCamera(page);
     await page.evaluateOnNewDocument((mode, seed, workerModule) => {
@@ -30,7 +35,10 @@ try {
           // A real worker rejects after receiving transferred pixels. This covers
           // fallback with a detached buffer, rather than just constructor failure.
           const script = mode === "rejected" ? "onmessage = e => postMessage({id:e.data.id})"
-            : mode === "pixels" ? `self.OffscreenCanvas=undefined; await import(${JSON.stringify(workerModule)});` : null;
+            : mode === "pixels" ? `self.OffscreenCanvas=undefined;
+              const queued=[];self.onmessage=event=>queued.push(event);
+              await import(${JSON.stringify(workerModule)});
+              const handle=self.onmessage;for(const event of queued)handle(event);` : null;
           const replacement = script ? URL.createObjectURL(new Blob([script], { type: "text/javascript" })) : null;
           super(replacement || url, mode === "pixels" ? { type: "module" } : options);
           if (replacement) URL.revokeObjectURL(replacement);
@@ -61,9 +69,10 @@ try {
       };
     }, mode, seed, workerModule);
     await page.goto(process.env.TEST_URL || "http://localhost:3000", { waitUntil: "networkidle0" });
-    await page.click('[data-testid="korean-beauty-toggle"]'); await page.click(".button-primary");
+    if (preset === "koreanSoftBeauty") await page.click('[data-testid="korean-beauty-toggle"]');
+    await page.click(".button-primary");
     await page.waitForFunction(() => document.querySelector(".camera-filter-preview").dataset.ready === "true");
-    if (mode === "worker") {
+    if (mode === "worker" && preset === "koreanSoftBeauty") {
       const initial = await page.$eval(".camera-filter-preview", (canvas) => canvas.width);
       assert(initial <= 720, "High-DPI color preview must not inflate its pixel budget above 720px.");
       const cadence = await page.evaluate(async () => {
@@ -83,7 +92,13 @@ try {
     }
     await page.evaluate(() => { window.captureProbe.active = true; window.captureProbe.maxGap = 0; });
     const start = Date.now(); await page.click(".button-primary");
-    await page.waitForFunction(() => document.querySelector(".camera-stage").dataset.phase === "review", { timeout: 25000 });
+    try {
+      await page.waitForFunction(() => document.querySelector(".camera-stage").dataset.phase === "review", { timeout: 25000 });
+    } catch (failure) {
+      const state = await page.evaluate(() => ({ phase: document.querySelector(".camera-stage")?.dataset.phase,
+        feedback: document.querySelector(".session-feedback")?.textContent, probe: window.captureProbe }));
+      throw new Error(`${preset}/${mode} did not reach review: ${JSON.stringify(state)}`, { cause: failure });
+    }
     await page.waitForFunction(() => document.querySelector(".photo-review-image")?.complete);
     assert(Date.now() - start >= 4900, "Offloading must keep the five-second shutter countdown.");
     const probe = await page.evaluate(() => { window.captureProbe.active = false; return window.captureProbe; });
@@ -92,30 +107,30 @@ try {
       assert(probe.ticks >= 2, "The UI event loop must continue ticking during full-size color processing.");
       assert(probe.maxGap < 250, `Color capture must avoid a long synchronous processing stall: ${probe.maxGap}ms.`);
     }
-    const pixels = await page.evaluate(async (processing, seed) => {
+    const pixels = await page.evaluate(async (processing, seed, preset) => {
       const photo = document.querySelector(".photo-review-image"), video = document.querySelector("video");
       const canvas = document.createElement("canvas"); canvas.width = photo.naturalWidth; canvas.height = photo.naturalHeight;
       const ctx = canvas.getContext("2d", { willReadFrequently: true }); ctx.drawImage(photo, 0, 0);
       const actual = ctx.getImageData(0, 0, canvas.width, canvas.height);
       ctx.setTransform(-1, 0, 0, 1, canvas.width, 0); ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const expected = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const { applyPhotoFilter } = await import(processing); applyPhotoFilter(expected, "koreanSoftBeauty", { seed, filmGrain: true });
+      const { applyPhotoFilter } = await import(processing); applyPhotoFilter(expected, preset, { seed, filmGrain: true });
       let maxError = 0;
       for (const [x, y] of [[100, 100], [canvas.width - 100, 100], [100, canvas.height - 100], [canvas.width - 100, canvas.height - 100]]) {
         const offset = (y * canvas.width + x) * 4;
         for (let c = 0; c < 4; c++) maxError = Math.max(maxError, Math.abs(actual.data[offset + c] - expected.data[offset + c]));
       }
       return { width: canvas.width, height: canvas.height, maxError };
-    }, processing, seed);
-    assert.equal(pixels.width, 1920); assert.equal(pixels.height, 1440); assert.equal(pixels.maxError, 0);
+    }, processing, seed, preset);
+    assert.equal(pixels.width, preset === "koreanSoftBeauty" ? 1920 : 1380); assert.equal(pixels.height, preset === "koreanSoftBeauty" ? 1440 : 1035); assert.equal(pixels.maxError, 0);
     tests.push({ name: failWorker ? "Rejected worker with detached buffer falls back to frozen shutter pixels at full quality"
       : mode === "pixels" ? "Without OffscreenCanvas, worker filters transferable pixels and the UI encodes without applying the filter twice"
         : "Real bundled capture worker preserves color, resolution and UI responsiveness", probe, pixels });
-    await page.screenshot({ path: path.join(output, `capture-${mode}.png`), fullPage: true });
+    await page.screenshot({ path: path.join(output, `capture-${preset}-${mode}.png`), fullPage: true });
     await context.close();
   }
   assert.deepEqual(errors, []);
-  const report = { passed: true, tests, errors, input: "Synthetic camera only; simulated missed-frame metadata tests adaptation, not actual weak-device speed." };
-  writeFileSync(path.join(output, "color-performance.json"), JSON.stringify(report, null, 2));
+  const report = { passed: true, preset, tests, errors, input: "Synthetic camera only; simulated missed-frame metadata tests adaptation, not actual weak-device speed." };
+  writeFileSync(path.join(output, preset === "koreanSoftBeauty" ? "color-performance.json" : "bw-performance.json"), JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
 } finally { await browser.close(); }

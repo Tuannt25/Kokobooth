@@ -64,12 +64,13 @@ export function useMemeSession(photos: readonly CapturedPhoto[], complete: boole
 
   useEffect(() => {
     if (!enabled || !complete || request.photos.length !== 4 || request.assets.length !== 4) return;
+    const controller = new AbortController();
     let cancelled = false, resultUrl: string | null = null;
-    void composeMemeStrip(request.photos, request.assets, request.frameId).then((result) => {
+    void composeMemeStrip(request.photos, request.assets, request.frameId, controller.signal).then((result) => {
       if (cancelled) { URL.revokeObjectURL(result.url); return; }
       resultUrl = result.url; setRendered({ request, value: result });
     }).catch(() => { if (!cancelled) setBuildFailure({ request, message: "Chưa ghép được dải meme. Ảnh đã chụp vẫn được giữ; hãy thử lại." }); });
-    return () => { cancelled = true; if (resultUrl) URL.revokeObjectURL(resultUrl); };
+    return () => { cancelled = true; controller.abort(); if (resultUrl) URL.revokeObjectURL(resultUrl); };
   }, [enabled, complete, request]);
   useEffect(() => () => controllerRef.current?.abort(), []);
 

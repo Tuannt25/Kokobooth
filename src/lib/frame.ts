@@ -1,6 +1,8 @@
 import { applyPhotoFilter, DEFAULT_PHOTO_FILTER, getCaptureGeometry, type PhotoFilterId } from "./photo-processing";
 import { DEFAULT_FRAME_ID, renderFrameBackground, type FrameId } from "./frame-style";
 import { processPhotoInWorker } from "./photo-worker";
+import { rasterizeStrip } from "./strip-raster";
+import { usesMobilePhotoExport } from "./photo-device";
 
 export const STRIP_WIDTH = 1200;
 export const STRIP_HEIGHT = 3600;
@@ -114,7 +116,10 @@ export async function captureVideoFrame(video: HTMLVideoElement, mirrored: boole
   context.drawImage(video, geometry.sourceX, geometry.sourceY, geometry.sourceWidth, geometry.sourceHeight, 0, 0, canvas.width, canvas.height);
   const image = context.getImageData(0, 0, canvas.width, canvas.height);
   const capturedAt = Date.now();
-  const processed = preset === "koreanSoftBeauty" ? await processPhotoInWorker(image, preset, capturedAt) : null;
+  // Mobile monochrome must not block the camera/countdown while filtering.
+  // Desktop monochrome keeps its existing path; all recipes and pixels stay identical.
+  const processed = preset === "koreanSoftBeauty" || usesMobilePhotoExport()
+    ? await processPhotoInWorker(image, preset, capturedAt) : null;
   let blob = processed instanceof Blob ? processed : null;
   if (!blob) {
     // Worker transfer detaches the buffer; the canvas still holds the exact shutter-time pixels.
@@ -132,15 +137,18 @@ export async function captureVideoFrame(video: HTMLVideoElement, mirrored: boole
   return { dataUrl, capturedAt };
 }
 
-export async function exportStrip(photos: CapturedPhoto[], frameId: FrameId = DEFAULT_FRAME_ID): Promise<Blob> {
+export async function exportStrip(photos: CapturedPhoto[], frameId: FrameId = DEFAULT_FRAME_ID, signal?: AbortSignal): Promise<Blob> {
   if (photos.length !== 4) throw new Error("Cần đủ bốn ảnh để tạo dải ảnh.");
   await document.fonts.ready;
   const layout = getStripLayout(frameId);
-  return exportSvgToPng(createStripSvg(photos, framePalette(true), EXPORT_SCALE, frameId), layout.width * EXPORT_SCALE, layout.height * EXPORT_SCALE);
+  return exportSvgToPng(createStripSvg(photos, framePalette(true), EXPORT_SCALE, frameId), layout.width * EXPORT_SCALE, layout.height * EXPORT_SCALE, signal);
 }
 
 /** Shared rasterizer. Frames supply embedded local images, never remote URLs. */
-export async function exportSvgToPng(svg: string, width: number, height: number): Promise<Blob> {
+export async function exportSvgToPng(svg: string, width: number, height: number, signal?: AbortSignal): Promise<Blob> {
+  if (usesMobilePhotoExport()) return rasterizeStrip(svg, width, height, signal);
+
+  // Keep the original desktop SVG → Canvas → PNG path unchanged.
   const source = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
   const url = URL.createObjectURL(source);
   try {

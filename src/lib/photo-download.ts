@@ -33,12 +33,12 @@ function capturedPngBytes(photo: CapturedPhoto): Uint8Array {
 }
 
 /** Keep captured PNG bytes intact; the existing exporter creates the framed PNG. */
-export async function exportPhotoBundle(photos: CapturedPhoto[], frameId: FrameId = DEFAULT_FRAME_ID): Promise<Blob> {
+export async function exportPhotoBundle(photos: CapturedPhoto[], frameId: FrameId = DEFAULT_FRAME_ID, preparedStrip?: Blob): Promise<Blob> {
   if (photos.length !== 4) throw new Error("Cần giữ đủ bốn ảnh để tải trọn bộ.");
 
   // Only local capture data is accepted. No network request or image re-encoding.
   const individualPhotos = photos.map(capturedPngBytes);
-  const strip = await exportStrip(photos, frameId);
+  const strip = preparedStrip ?? await exportStrip(photos, frameId);
   const files: Record<string, Uint8Array> = {
     "kokobooth-strip.png": new Uint8Array(await strip.arrayBuffer()),
   };

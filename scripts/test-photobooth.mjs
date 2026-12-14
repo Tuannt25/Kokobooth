@@ -5,10 +5,11 @@ import path from "node:path";
 import puppeteer from "puppeteer-core";
 import { unzipSync } from "fflate";
 import { installSyntheticCamera } from "./helpers/synthetic-camera.mjs";
+import { configureTestDevice, setTestViewport, deviceOutput, waitForCompletedStrip } from "./helpers/test-device.mjs";
 
 const origin = process.env.TEST_URL || "http://localhost:3000";
 const chrome = process.env.CHROME_PATH || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
-const output = path.resolve(".hallmark/test-results");
+const output = path.resolve(...deviceOutput());
 mkdirSync(output, { recursive: true });
 assert(existsSync(chrome), "Set CHROME_PATH to a Chrome executable before running browser tests.");
 const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ["--use-fake-device-for-media-stream", "--disable-background-timer-throttling"] });
@@ -24,8 +25,12 @@ async function phase(page, value, timeout = 15000) {
     throw new Error(`Expected phase ${value}, actual ${JSON.stringify(actual)}`, { cause: error });
   }
 }
-async function photoCount(page) { return page.$$eval(".strip-artwork image", (images) => images.length); }
-async function stripPhotos(page) { return page.$$eval(".strip-artwork image", (images) => images.map((image) => image.getAttribute("href"))); }
+async function photoCount(page) { return (await stripPhotos(page)).length; }
+async function stripPhotos(page) {
+  return page.evaluate(() => document.querySelector(".camera-stage")?.dataset.phase === "complete"
+    ? [...document.querySelectorAll(".photo-download img")].map((image) => image.src)
+    : [...document.querySelectorAll(".strip-artwork image")].map((image) => image.getAttribute("href")));
+}
 async function reviewPhoto(page, timeout = 12000) {
   await phase(page, "review", timeout);
   await page.waitForFunction(() => {
@@ -37,6 +42,7 @@ async function reviewPhoto(page, timeout = 12000) {
 async function now(page) { return page.evaluate(() => Date.now()); }
 async function keepPhoto(page) { await page.click('[data-testid="keep-photo"]'); }
 async function downloadFile(page, selector, matches) {
+  await waitForCompletedStrip(page);
   const before = new Map(readdirSync(output).map((name) => [name, statSync(path.join(output, name)).mtimeMs]));
   await page.click(selector);
   for (let count = 0; count < 100; count++) {
@@ -49,7 +55,8 @@ async function downloadFile(page, selector, matches) {
 async function primary(page) { await page.click(".button-primary"); }
 async function readyPage(context, disableGpu = false, controlledCamera = false) {
   const page = await context.newPage();
-  await page.setViewport({ width: 1280, height: 800 });
+  await setTestViewport(page, { width: 1280, height: 800 });
+  await configureTestDevice(page);
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("request", (request) => {
     if (request.method() !== "GET" && /data:image|image\/jpeg|image\/png/.test(request.postData() || "")) errors.push("Photo data was sent over the network.");
@@ -147,6 +154,18 @@ try {
   await page.evaluate(() => {
     window.originalToBlob = HTMLCanvasElement.prototype.toBlob;
     window.encodingPending = false;
+    window.holdCaptureEncoding = true;
+    // Mobile can return a PNG from its capture worker without calling toBlob
+    // on the main thread. Delay that reply to exercise the same cancellation.
+    const handler = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage");
+    window.originalWorkerHandler = handler;
+    Object.defineProperty(Worker.prototype, "onmessage", { ...handler, set(callback) {
+      handler.set.call(this, function (event) {
+        if (!window.holdCaptureEncoding) return callback.call(this, event);
+        window.encodingPending = true;
+        setTimeout(() => callback.call(this, event), 800);
+      });
+    } });
     HTMLCanvasElement.prototype.toBlob = function (callback, ...options) {
       window.encodingPending = true;
       window.originalToBlob.call(this, (blob) => setTimeout(() => callback(blob), 800), ...options);
@@ -157,7 +176,11 @@ try {
   await page.click('[aria-label="Tạm dừng chụp"]'); await phase(page, "paused");
   await delay(1500);
   assert.equal(await photoCount(page), 0, "Pausing while asynchronous PNG encoding runs must discard the pending capture.");
-  await page.evaluate(() => { HTMLCanvasElement.prototype.toBlob = window.originalToBlob; delete window.originalToBlob; });
+  await page.evaluate(() => {
+    HTMLCanvasElement.prototype.toBlob = window.originalToBlob; delete window.originalToBlob;
+    window.holdCaptureEncoding = false;
+    Object.defineProperty(Worker.prototype, "onmessage", window.originalWorkerHandler);
+  });
   report.tests.push({ name: "Pause during asynchronous PNG encoding does not append a stale photo", passed: true });
 
   const intervals = [];
@@ -167,10 +190,10 @@ try {
   intervals.push(await now(page) - captureStart);
   assert.equal(await photoCount(page), 0, "A captured photo must wait for approval before entering the strip.");
   await page.screenshot({ path: path.join(output, "review-desktop.png"), fullPage: true });
-  await page.setViewport({ width: 390, height: 844 });
+  await setTestViewport(page, { width: 390, height: 844 });
   await page.screenshot({ path: path.join(output, "review-mobile.png"), fullPage: true });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Photo review must fit a mobile viewport without horizontal overflow.");
-  await page.setViewport({ width: 1280, height: 800 });
+  await setTestViewport(page, { width: 1280, height: 800 });
   await delay(5300);
   await phase(page, "review");
   assert.equal(await page.$eval(".photo-review-image", (image) => image.src), rejectedPhoto, "Waiting in review must not replace the pending photo.");
@@ -208,7 +231,8 @@ try {
     captureStart = await now(page);
     if (slot === 1) await page.$eval('[data-testid="keep-photo"]', (button) => { button.click(); button.click(); });
     else await keepPhoto(page);
-    await page.waitForFunction((count) => document.querySelectorAll(".strip-artwork image").length === count, {}, accepted.length);
+    await page.waitForFunction((count) => (document.querySelector(".camera-stage")?.dataset.phase === "complete"
+      ? document.querySelectorAll(".photo-download img") : document.querySelectorAll(".strip-artwork image")).length === count, {}, accepted.length);
     assert.deepEqual(await stripPhotos(page), accepted, "Keep must append the exact pending PNG once.");
     if (slot < 3) {
       if (slot === 0) {
@@ -226,7 +250,8 @@ try {
     }
   }
   await phase(page, "complete");
-  const captures = await page.evaluate(() => ({ images: [...document.querySelectorAll(".strip-artwork image")].map((image) => image.getAttribute("href")), cameraStopped: document.querySelector("video").srcObject === null }));
+  await waitForCompletedStrip(page);
+  const captures = { images: await stripPhotos(page), cameraStopped: await page.$eval("video", (video) => video.srcObject === null) };
   assert.equal(captures.images.length, 4);
   assert(captures.images.every((image) => image.startsWith("data:image/png;base64,")), "Captured photos should avoid lossy JPEG compression.");
   assert(intervals.every((value) => value >= 4900), `Every shot needs its own 5-second countdown: ${intervals}`);
@@ -344,7 +369,7 @@ try {
   await phase(page, "complete");
   assert.equal(await photoCount(page), 4);
   report.tests.push({ name: "Visibility interruption and camera disconnection preserve captures; reconnect resumes remaining shots", passed: true, browserEndedHiddenCamera: !interruption.stream });
-  await page.setViewport({ width: 390, height: 844 });
+  await setTestViewport(page, { width: 390, height: 844 });
   await page.screenshot({ path: path.join(output, "complete-mobile.png"), fullPage: true });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.equal(errors.length, 0, errors.join("\n"));

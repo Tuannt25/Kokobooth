@@ -76,6 +76,9 @@ npm run test:beauty-preview
 npm run test:color-performance
 npm run test:memes-browser
 npm run test:frames
+npm run test:mobile-export
+npm run test:devices
+npm run test:cadence
 ```
 
 Kiểm thử cần Google Chrome tại vị trí mặc định trên Windows. Nếu ở vị trí khác, đặt `CHROME_PATH` trỏ đến Chrome. Có thể đặt `TEST_URL` nếu dùng cổng khác. Kiểm thử dùng camera giả lập, không dùng camera thật. Ảnh kiểm tra, PNG tải về và báo cáo được lưu trong `.hallmark/test-results/` và không đưa vào Git.
@@ -83,6 +86,8 @@ Kiểm thử cần Google Chrome tại vị trí mặc định trên Windows. N�
 Các bài kiểm tra tập trung vào bốn lượt chụp riêng, thời gian đếm, tạm dừng, lỗi quyền camera, mất kết nối, nội dung PNG và renderer preview. Camera vật lý, tốc độ khung hình thực tế và thao tác lưu vào ứng dụng Ảnh trên iPhone/Android cần kiểm tra trên thiết bị thật.
 
 Kiểm tra quyền camera và fallback dùng thiết bị giả lập của Chromium. Chuỗi chụp dài dùng video tổng hợp từ `canvas.captureStream(30)` để tránh nguồn fake-device tự ngắt giữa bài kiểm tra; helper này chỉ được nạp trong môi trường test, không nằm trong website.
+
+`test:devices` chạy luồng thường, ba frame, meme và ảnh màu trên PC, Android/iPhone giả lập; báo cáo tách theo thiết bị trong `.hallmark/test-results/`. `test:cadence` đo riêng FPS, khoảng ngắt và tác vụ chặn giao diện; điện thoại dùng CPU slowdown 4×. Chạy phép đo FPS riêng, không đồng thời với các bài trình duyệt khác. Các mô phỏng không thay thế kiểm tra camera, Safari hoặc lưu/in trên điện thoại thật.
 
 ## Chạy bản production
 

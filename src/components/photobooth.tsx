@@ -1,13 +1,15 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- In-memory camera images must stay local and bypass image optimization. */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePhotobooth } from "@/hooks/use-photobooth";
 import { useFilteredPreview } from "@/hooks/use-filtered-preview";
 import { useMemeSession } from "@/hooks/use-meme-session";
+import { useStripComposite } from "@/hooks/use-strip-composite";
 import { createMemeStripSvg } from "@/lib/meme-strip";
 import { createStripSvg, exportStrip } from "@/lib/frame";
+import { usesMobilePhotoExport } from "@/lib/photo-device";
 import { DEFAULT_FRAME_ID, FRAME_OPTIONS, type FrameId } from "@/lib/frame-style";
 import {
   DEFAULT_PHOTO_FILTER,
@@ -22,7 +24,11 @@ import {
   ChristmasSurround,
 } from "./christmas-surround";
 
+const subscribeDevice = () => () => {};
+const serverDeviceSnapshot = () => false;
+
 export function Photobooth() {
+  const mobileExport = useSyncExternalStore(subscribeDevice, usesMobilePhotoExport, serverDeviceSnapshot);
   const [frameId, setFrameId] = useState<FrameId>(DEFAULT_FRAME_ID);
   const [beautyEnabled, setBeautyEnabled] = useState(false);
   const activeFilter: PhotoFilterId = beautyEnabled
@@ -67,9 +73,11 @@ export function Photobooth() {
   );
   const complete = phase === "complete";
   const meme = useMemeSession(photos, complete, frameId);
+  const ordinary = useStripComposite(photos, mobileExport && complete && !meme.enabled, frameId);
   const strip = useMemo(() => createStripSvg(photos, undefined, 1, frameId), [photos, frameId]);
   const memeStrip = useMemo(() => meme.enabled ? createMemeStripSvg(photos, meme.assets, false, 1, frameId) : "", [meme.enabled, photos, meme.assets, frameId]);
   const waitingForMeme = meme.enabled && (!meme.ready || (complete && !meme.composite));
+  const waitingForStrip = mobileExport && complete && !meme.enabled && !ordinary.composite;
   const taking = phase === "countdown";
   const opening = phase === "opening";
   const reviewing = Boolean(pendingPhoto);
@@ -79,18 +87,22 @@ export function Photobooth() {
   }, [phase, pendingPhoto]);
 
   async function download(bundle = false) {
-    if (exportingRef.current || printing || photos.length !== 4) return;
+    if (exportingRef.current || printing || photos.length !== 4 || waitingForMeme || waitingForStrip) return;
     exportingRef.current = true;
     setExporting(true);
     setDownloadError("");
     try {
-      if (meme.enabled && !meme.composite) throw new Error("Dải meme chưa sẵn sàng.");
-      const blob = meme.enabled ? meme.composite!.blob : bundle
-        ? await (await import("@/lib/photo-download")).exportPhotoBundle(photos, frameId)
-        : await exportStrip(photos, frameId);
-      if (savedUrl.current) URL.revokeObjectURL(savedUrl.current);
-      const url = meme.enabled ? meme.composite!.url : URL.createObjectURL(blob);
-      savedUrl.current = meme.enabled ? null : url;
+      const composite = meme.enabled ? meme.composite : ordinary.composite;
+      if ((meme.enabled || mobileExport) && !composite) throw new Error("Dải ảnh chưa sẵn sàng.");
+      const blob = bundle && !meme.enabled
+        ? await (await import("@/lib/photo-download")).exportPhotoBundle(photos, frameId, composite?.blob)
+        : !meme.enabled && !mobileExport ? await exportStrip(photos, frameId) : null;
+      if (savedUrl.current) {
+        URL.revokeObjectURL(savedUrl.current);
+        savedUrl.current = null;
+      }
+      const url = blob ? URL.createObjectURL(blob) : composite!.url;
+      if (blob) savedUrl.current = url;
       const link = document.createElement("a");
       link.href = url;
       const today = new Date();
@@ -153,7 +165,7 @@ export function Photobooth() {
     return () => { window.removeEventListener("afterprint", cleanupPrint); cleanupPrint(); };
   }, []);
 
-  const actionLabel = meme.loading ? "Đang tải meme…" : meme.composing ? "Đang ghép ảnh…" : complete
+  const actionLabel = meme.loading ? "Đang tải meme…" : meme.composing || ordinary.composing ? "Đang ghép ảnh…" : complete
     ? exporting
       ? "Đang tạo ảnh…"
       : "Lưu dải ảnh"
@@ -463,8 +475,8 @@ export function Photobooth() {
                   className="button button-primary"
                   ref={keepButtonRef}
                   data-testid={reviewing ? "keep-photo" : undefined}
-                  disabled={taking || opening || exporting || printing || waitingForMeme}
-                  aria-busy={opening || exporting || meme.loading || meme.composing}
+                  disabled={taking || opening || exporting || printing || waitingForMeme || waitingForStrip}
+                  aria-busy={opening || exporting || meme.loading || meme.composing || ordinary.composing}
                   onClick={() =>
                     complete
                       ? void download()
@@ -486,11 +498,13 @@ export function Photobooth() {
             </div>
 
             <div className="session-feedback" aria-live="polite" role="status">
-              {message || downloadError || meme.error ? (
-                <p className="error-message">{downloadError || message || meme.error}</p>
+              {message || downloadError || meme.error || ordinary.error ? (
+                <p className="error-message">{downloadError || message || meme.error || ordinary.error}</p>
               ) : complete ? (
                 <p>
-                  {saved
+                  {meme.composing || ordinary.composing
+                    ? "Đang ghép đủ bốn ảnh vào khung…"
+                    : saved
                     ? "File đã được gửi đến lượt tải của trình duyệt."
                     : "Dải ảnh đã sẵn sàng. Lưu một chút vui về máy nhé."}
                 </p>
@@ -500,6 +514,7 @@ export function Photobooth() {
                   Ảnh ở lại trên thiết bị của bạn.
                 </p>
               )}
+              {ordinary.error && <button type="button" className="text-button" data-testid="strip-retry" onClick={ordinary.retry}>Ghép lại ảnh</button>}
             </div>
             <div className="meme-mode-controls">
               <button type="button" className="button meme-mode-button" data-testid="meme-mode-toggle"
@@ -546,7 +561,7 @@ export function Photobooth() {
                     type="button"
                     className="button button-secondary"
                     data-testid="download-all"
-                    disabled={exporting}
+                    disabled={exporting || printing || waitingForStrip}
                     aria-busy={exporting}
                     onClick={() => void download(true)}
                   >
@@ -635,7 +650,15 @@ export function Photobooth() {
               <span className="photo-count">{photos.length}/4</span>
             </div>
             <div className="strip-mat">
-              {meme.enabled && meme.composite ? <img className="strip-artwork meme-artwork" data-testid="meme-composite-preview" data-frame-id={frameId} data-meme-ids={meme.selected.map((item) => item.id).join(",")} src={meme.composite.url} width={meme.composite.width} height={meme.composite.height} alt="Dải ảnh hoàn chỉnh 2 cột 4 hàng, cùng ảnh được tải và in" /> : <div
+              {meme.enabled && meme.composite ? <img className="strip-artwork meme-artwork" data-testid="meme-composite-preview" data-frame-id={frameId} data-meme-ids={meme.selected.map((item) => item.id).join(",")} src={meme.composite.url} width={meme.composite.width} height={meme.composite.height} alt="Dải ảnh hoàn chỉnh 2 cột 4 hàng, cùng ảnh được tải và in" /> : ordinary.composite ? <img
+                className="strip-artwork"
+                data-testid="strip-composite-preview"
+                data-frame-id={frameId}
+                src={ordinary.composite.url}
+                width={ordinary.composite.width}
+                height={ordinary.composite.height}
+                alt="Dải ảnh hoàn chỉnh gồm bốn ảnh của bạn, cùng ảnh được tải xuống"
+              /> : <div
                 className={`strip-artwork ${meme.enabled ? "meme-artwork" : ""}`}
                 data-testid="strip-preview"
                 data-frame-id={frameId}

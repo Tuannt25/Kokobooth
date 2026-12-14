@@ -6,9 +6,10 @@ import { unzipSync } from "fflate";
 import puppeteer from "puppeteer-core";
 import sharp from "sharp";
 import { installSyntheticCamera } from "./helpers/synthetic-camera.mjs";
+import { configureTestDevice, setTestViewport, deviceOutput, TEST_DEVICE, waitForCompletedStrip } from "./helpers/test-device.mjs";
 
 const origin = process.env.TEST_URL || "http://localhost:3000";
-const output = path.resolve(".hallmark/test-results/frames");
+const output = path.resolve(...deviceOutput("frames"));
 mkdirSync(output, { recursive: true });
 const library = JSON.parse(readFileSync("src/generated/memes.json", "utf8"));
 const browser = await puppeteer.launch({
@@ -50,7 +51,8 @@ async function pageForMode(mode) {
   const directory = path.join(output, mode); mkdirSync(directory, { recursive: true });
   const context = await browser.createBrowserContext();
   await context.setDownloadBehavior({ policy: "allow", downloadPath: directory });
-  const page = await context.newPage(); await page.setViewport({ width: 1440, height: 1000 });
+  const page = await context.newPage(); await setTestViewport(page, { width: 1440, height: 1000 });
+  await configureTestDevice(page);
   page.on("pageerror", (error) => report.errors.push(error.message));
   const memeRequests = [];
   page.on("request", (request) => {
@@ -63,6 +65,8 @@ async function pageForMode(mode) {
 }
 
 async function download(page, directory, selector, extension) {
+  await waitForCompletedStrip(page);
+  await page.waitForFunction((selector) => !document.querySelector(selector)?.disabled, { timeout: 45000 }, selector);
   const before = new Map(readdirSync(directory).map((name) => [name, statSync(path.join(directory, name)).mtimeMs]));
   await page.click(selector);
   for (let attempt = 0; attempt < 250; attempt++) {
@@ -137,7 +141,7 @@ async function assertVisibleControls(page) {
   assert.equal(await page.$eval(frameButton(1), (button) => button.getAttribute("aria-pressed")), "true");
   const findings = [];
   for (const width of [320, 390, 768, 1440]) {
-    await page.setViewport({ width, height: 1000 });
+    await setTestViewport(page, { width, height: 1000 });
     const layout = await page.evaluate(() => ({
       width: innerWidth, scrollWidth: document.documentElement.scrollWidth,
       controls: [1, 2, 3].map((number) => {
@@ -171,13 +175,14 @@ try {
   const png2 = await download(page, ordinary.directory, ".button-primary", ".png");
   writeFileSync(path.join(output, "ordinary-frame-2.png"), png2.bytes);
   const summary2 = await pixelSummary(png2.bytes); ivoryPaper(summary2);
-  assert.deepEqual(await page.$$eval('.strip-artwork image[x="60"][width="920"][height="690"]', (images) => images.map((image) => image.getAttribute("href"))), capture.accepted);
+  assert.deepEqual(await page.$$eval('.photo-download img', (images) => images.map((image) => image.src)), capture.accepted);
+  assert.equal(Boolean(await page.$('[data-testid="strip-composite-preview"]')), TEST_DEVICE !== "desktop", "PC retains SVG preview; mobile uses the prepared PNG.");
   await selectFrame(page, 3);
   const png3 = await download(page, ordinary.directory, ".button-primary", ".png");
   writeFileSync(path.join(output, "ordinary-frame-3.png"), png3.bytes);
   const summary3 = await pixelSummary(png3.bytes); burgundy(summary3);
   for (const width of [320, 390, 1440]) {
-    await page.setViewport({ width, height: 1000 });
+    await setTestViewport(page, { width, height: 1000 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({ path: path.join(output, `ordinary-frame-3-screen-${width}.png`), fullPage: true });
   }
@@ -197,7 +202,7 @@ try {
   capture.accepted.forEach((photo, index) => assert.deepEqual(Buffer.from(entries[`kokobooth-photo-${String(index + 1).padStart(2, "0")}.png`]), photoBytes(photo), "ZIP must retain original captured photo bytes."));
   assert.equal(ordinary.memeRequests.length, 0);
   for (const width of [320, 390, 1440]) {
-    await page.setViewport({ width, height: 1000 });
+    await setTestViewport(page, { width, height: 1000 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({ path: path.join(output, `ordinary-frame-2-screen-${width}.png`), fullPage: true });
   }
@@ -249,23 +254,37 @@ try {
   assert.deepEqual(memeSummary2.cells, memeSummary3.cells, "Switching a meme frame must preserve all eight image cells exactly.");
   assert.deepEqual(memeSummary2.wholeCells, memeSummary3.wholeCells, "Frame 2 decoration must leave every pixel in all eight photo and meme slots unchanged, including the edges.");
   for (const width of [320, 390, 1440]) {
-    await memePage.setViewport({ width, height: 1000 });
+    await setTestViewport(memePage, { width, height: 1000 });
     assert(await memePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await memePage.screenshot({ path: path.join(output, `meme-frame-2-screen-${width}.png`), fullPage: true });
   }
 
   // Hold each rasterization briefly so rapid frame changes exercise cancellation.
-  await memePage.evaluate(() => {
+  await memePage.evaluate((mobile) => {
     const original = HTMLCanvasElement.prototype.toBlob;
     HTMLCanvasElement.prototype.toBlob = function (callback, ...options) {
       if (this.width === 3240 || this.width === 3000) return original.call(this, (blob) => setTimeout(() => callback(blob), 500), ...options);
       return original.call(this, callback, ...options);
     };
-  });
+    // The mobile PNG encoder yields between bands instead of using toBlob.
+    if (mobile) {
+      const timeout = window.setTimeout;
+      window.heldBands = []; window.holdBands = true;
+      window.setTimeout = function (callback, ms, ...args) {
+        if (ms === 0 && window.holdBands && typeof callback === "function") {
+          window.heldBands.push(() => callback(...args)); return 0;
+        }
+        return timeout.call(this, callback, ms, ...args);
+      };
+    }
+  }, TEST_DEVICE !== "desktop");
   await selectFrame(memePage, 3);
   assert(await memePage.$eval(".button-primary", (button) => button.disabled), "Download must wait for the selected frame to finish composing.");
   assert(await memePage.$eval('[data-testid="print-meme"]', (button) => button.disabled), "Print must wait for the selected frame to finish composing.");
   for (const number of [2, 1, 3]) { await selectFrame(memePage, number); await delay(30); }
+  if (TEST_DEVICE !== "desktop") await memePage.evaluate(() => {
+    window.holdBands = false; window.heldBands.splice(0).forEach((resume) => resume());
+  });
   const latest = await readyComposite(memePage, 3); await fixedSelection();
   const latestBytes = await finalBytes(latest);
   assert.deepEqual((await pixelSummary(latestBytes, true)).cells, memeSummary3.cells);
@@ -295,7 +314,7 @@ try {
   }
   await selectFrame(memePage, 3); await readyComposite(memePage, 3);
   for (const width of [320, 390, 768, 1440]) {
-    await memePage.setViewport({ width, height: 1000 });
+    await setTestViewport(memePage, { width, height: 1000 });
     assert(await memePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await memePage.screenshot({ path: path.join(output, `meme-frame-3-${width}.png`), fullPage: true });
   }

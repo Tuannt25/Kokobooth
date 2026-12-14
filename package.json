@@ -20,7 +20,10 @@
     "memes:prepare": "node scripts/prepare-memes.mjs",
     "test:memes": "node scripts/test-memes.mjs",
     "test:memes-browser": "node scripts/test-meme-mode.mjs",
-    "test:frames": "node scripts/test-frame-options.mjs"
+    "test:frames": "node scripts/test-frame-options.mjs",
+    "test:mobile-export": "node scripts/test-mobile-export.mjs",
+    "test:cadence": "node scripts/test-capture-cadence.mjs",
+    "test:devices": "node scripts/test-device-audit.mjs"
   },
   "dependencies": {
     "@fontsource-variable/anybody": "latest",

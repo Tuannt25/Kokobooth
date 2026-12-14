@@ -20,7 +20,7 @@ Ba nút **Frame 1 / Frame 2 / Frame 3** dùng được cho cả hai chế độ.
 | `src/lib/meme-strip.ts` | Chọn bốn meme, chỉ tải bộ đã chọn, ghép bố cục tám ô. |
 | `src/hooks/use-meme-session.ts` | Giữ lựa chọn qua cả lượt, retry, hủy tải và giải phóng object URL. |
 | `src/components/photobooth.tsx` | Nút chế độ, preview, tải và in chung thành phẩm. |
-| `src/lib/frame.ts` | Tái sử dụng bộ xuất SVG → PNG và dây đèn; giữ artwork khung thường. |
+| `src/lib/frame.ts`, `src/lib/strip-raster.ts` | Dùng chung layout; điện thoại ghép PNG theo dải nhỏ/vẽ trực tiếp từng ảnh, PC giữ bộ xuất SVG → Canvas cũ. |
 | `src/app/globals.css` | Điều khiển mới và trang in chỉ hiển thị PNG meme. |
 | `next.config.ts` | Cache lâu cho WebP đã gắn hash. |
 | `package.json`, `package-lock.json` | Sharp trực tiếp, chuẩn bị ảnh trước dev/build và lệnh kiểm tra. |

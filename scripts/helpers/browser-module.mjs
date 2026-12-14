@@ -12,7 +12,8 @@ export function browserModuleUrl(filename, cache = new Map()) {
   const source = ts.transpileModule(readFileSync(absolute, "utf8"), {
     compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext },
   }).outputText;
-  const compiled = source.replace(/from\s+(["'])(\.{1,2}\/[^"']+)\1/g, (_match, _quote, relative) => {
+  const compiled = source.replace(/from\s+(["'])(fflate|\.{1,2}\/[^"']+)\1/g, (_match, _quote, relative) => {
+    if (relative === "fflate") return `from "${browserModuleUrl("node_modules/fflate/esm/browser.js", cache)}"`;
     const base = path.resolve(path.dirname(absolute), relative);
     const dependency = [base, `${base}.ts`, `${base}.js`].find((candidate) => existsSync(candidate));
     if (!dependency) throw new Error(`Cannot find browser fixture dependency ${relative} from ${filename}.`);

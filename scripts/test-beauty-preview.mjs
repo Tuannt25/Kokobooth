@@ -5,9 +5,10 @@ import puppeteer from "puppeteer-core";
 import { unzipSync } from "fflate";
 import { browserModuleUrl } from "./helpers/browser-module.mjs";
 import { installSyntheticCamera } from "./helpers/synthetic-camera.mjs";
+import { configureTestDevice, setTestViewport, deviceOutput, waitForCompletedStrip } from "./helpers/test-device.mjs";
 
 const origin = process.env.TEST_URL || "http://localhost:3000";
-const output = path.resolve(".hallmark/test-results/beauty");
+const output = path.resolve(...deviceOutput("beauty"));
 mkdirSync(output, { recursive: true });
 const processingUrl = browserModuleUrl("src/lib/photo-processing.ts");
 const rendererUrl = browserModuleUrl("src/lib/photo-preview.ts");
@@ -34,6 +35,7 @@ async function toggle(page, enabled) {
   assert.equal(await page.$eval(selector, (button) => button.getAttribute("aria-pressed")), String(enabled));
 }
 async function download(page, selector, matches) {
+  await waitForCompletedStrip(page);
   const before = new Map(readdirSync(output).map((name) => [name, statSync(path.join(output, name)).mtimeMs]));
   await page.click(selector);
   for (let i = 0; i < 150; i++) {
@@ -47,7 +49,7 @@ async function download(page, selector, matches) {
 try {
   if (!process.env.BEAUTY_FALLBACK_ONLY) {
   const fixture = await browser.newPage();
-  await fixture.setViewport({ width: 1400, height: 1100 });
+  await setTestViewport(fixture, { width: 1400, height: 1100 });
   fixture.on("pageerror", (error) => errors.push(error.message));
   await fixture.goto("about:blank");
   const gpu = await fixture.evaluate(async (processingUrl, rendererUrl) => {
@@ -194,7 +196,8 @@ try {
 
   if (!process.env.BEAUTY_FIXTURE_ONLY) {
   const context = await browser.createBrowserContext(), page = await context.newPage();
-  await page.setViewport({ width: 1280, height: 800 });
+  await setTestViewport(page, { width: 1280, height: 800 });
+  await configureTestDevice(page);
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("request", (request) => { if (request.method() !== "GET" && /data:image|image\/png|image\/jpeg/.test(request.postData() || "")) errors.push("Photo pixels were uploaded."); });
   await context.setDownloadBehavior({ policy: "allow", downloadPath: output });
@@ -279,7 +282,8 @@ try {
   const fourth = await pending(page); await page.click('[data-testid="keep-photo"]'); await phase(page, "complete");
   const accepted = [first, second, third, fourth];
   await toggle(page, true); await toggle(page, false);
-  assert.deepEqual(await page.$$eval(".strip-artwork image", (images) => images.map((image) => image.getAttribute("href"))), accepted, "Toggling after completion must not change any baked capture.");
+  await waitForCompletedStrip(page);
+  assert.deepEqual(await page.$$eval(".photo-download img", (images) => images.map((image) => image.src)), accepted, "Toggling after completion must not change any baked capture.");
   await page.screenshot({ path: path.join(output, "complete-desktop.png"), fullPage: true });
   tests.push({ name: "OFF default, unchanged layout, toggle at shutter time, native beauty resolution, single application, review/retake/accepted photos", passed: true, ...capture });
 
@@ -303,7 +307,7 @@ try {
   const zip = unzipSync(await download(page, '[data-testid="download-all"]', (name) => name.endsWith(".zip")));
   for (const src of accepted) assert(Object.values(zip).some((bytes) => Buffer.from(bytes).equals(Buffer.from(src.split(",")[1], "base64"))), "The ZIP must preserve every mixed beauty/OFF capture byte for byte.");
   tests.push({ name: "Beauty individual PNG, framed PNG and mixed-preset ZIP preserve baked capture pixels", passed: true, maxFramedExportDelta: stripDelta });
-  await page.setViewport({ width: 320, height: 800 });
+  await setTestViewport(page, { width: 320, height: 800 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "The small beauty toggle must not cause mobile overflow.");
   await toggle(page, true); await page.screenshot({ path: path.join(output, "complete-mobile.png"), fullPage: true });
   await context.close();
@@ -312,7 +316,8 @@ try {
   if (!process.env.BEAUTY_FIXTURE_ONLY) {
     const fallbackContext = await browser.createBrowserContext();
     const fallback = await fallbackContext.newPage();
-    await fallback.setViewport({ width: 1280, height: 800 });
+    await setTestViewport(fallback, { width: 1280, height: 800 });
+    await configureTestDevice(fallback);
     fallback.on("pageerror", (error) => errors.push(error.message));
     await installSyntheticCamera(fallback);
     await fallback.evaluateOnNewDocument((seed) => {

@@ -3,9 +3,10 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "n
 import path from "node:path";
 import puppeteer from "puppeteer-core";
 import { installSyntheticCamera } from "./helpers/synthetic-camera.mjs";
+import { configureTestDevice, setTestViewport, deviceOutput } from "./helpers/test-device.mjs";
 
 const origin = process.env.TEST_URL || "http://localhost:3000";
-const output = path.resolve(".hallmark/test-results/memes"); mkdirSync(output, { recursive: true });
+const output = path.resolve(...deviceOutput("memes")); mkdirSync(output, { recursive: true });
 const library = JSON.parse(readFileSync("src/generated/memes.json", "utf8"));
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", headless: true, args: ["--disable-background-timer-throttling"] });
 const errors = [], tests = [];
@@ -24,7 +25,8 @@ async function review(page) {
 try {
   const context = await browser.createBrowserContext();
   await context.setDownloadBehavior({ policy: "allow", downloadPath: output });
-  const page = await context.newPage(); await page.setViewport({ width: 1440, height: 1000 });
+  const page = await context.newPage(); await setTestViewport(page, { width: 1440, height: 1000 });
+  await configureTestDevice(page);
   page.on("pageerror", (error) => errors.push(error.message));
   const requests = [];
   page.on("request", (request) => { if (request.url().includes("/memes/")) requests.push(new URL(request.url()).pathname); });
@@ -51,11 +53,14 @@ try {
     if (row === 3) {
       // Fail final composition once, after all four webcam PNGs already exist.
       await page.evaluate(() => {
-        const original = HTMLCanvasElement.prototype.toBlob;
-        let failed = false;
-        HTMLCanvasElement.prototype.toBlob = function (callback, ...options) {
-          if (this.width === 3240 && !failed) { failed = true; callback(null); return; }
-          return original.call(this, callback, ...options);
+        window.composeFailure = { original: HTMLCanvasElement.prototype.getContext, count: 0 };
+        HTMLCanvasElement.prototype.getContext = function (...options) {
+          // The exporter now encodes short bands instead of toBlob() on a
+          // full-size canvas. Capture canvases never have the meme strip width.
+          if (options[0] === "2d" && this.width === 3240 && window.composeFailure.count === 0) {
+            window.composeFailure.count++; return null;
+          }
+          return window.composeFailure.original.apply(this, options);
         };
       });
     }
@@ -64,9 +69,13 @@ try {
   assert(intervals.every((interval) => interval >= 4900), "Each original shot must keep its five-second countdown.");
   await phase(page, "complete");
   await page.waitForSelector('[data-testid="meme-retry"]');
+  assert.equal(await page.evaluate(() => window.composeFailure.count), 1, "A meme raster band must actually fail once.");
+  assert(await page.$eval(".button-primary", (button) => button.disabled), "A failed composite must not offer an incomplete download.");
+  assert(await page.$eval('[data-testid="print-meme"]', (button) => button.disabled), "A failed composite must not offer an incomplete print.");
   assert.deepEqual(await ids(page), selection);
   const savedPhotos = await page.$$eval('.strip-artwork image[href^="data:image/png"]', (images) => images.map((image) => image.getAttribute("href")));
   assert.deepEqual(savedPhotos, accepted, "A failed composite must not lose or alter accepted photos.");
+  await page.evaluate(() => { HTMLCanvasElement.prototype.getContext = window.composeFailure.original; });
   await page.click('[data-testid="meme-retry"]');
   await page.waitForSelector('[data-testid="meme-composite-preview"]', { timeout: 30000 });
   await page.waitForFunction(() => document.querySelector('[data-testid="meme-composite-preview"]')?.complete);
@@ -79,6 +88,7 @@ try {
     const final = await image(finalSrc), canvas = document.createElement("canvas"); canvas.width = final.width; canvas.height = final.height;
     const ctx = canvas.getContext("2d", { willReadFrequently: true }); ctx.drawImage(final, 0, 0);
     let totalError = 0, samples = 0, max = 0;
+    const cells = [];
     const compare = (source, sx, sy, x, y) => {
       const probe = document.createElement("canvas"); probe.width = source.width; probe.height = source.height;
       const p = probe.getContext("2d", { willReadFrequently: true }); p.drawImage(source, 0, 0);
@@ -93,17 +103,19 @@ try {
     for (let row = 0; row < 4; row++) {
       const y = [240, 960, 1680, 2400][row] * 1.5;
       for (const [col, src] of [[0, accepted[row]], [1, memes[row].src]]) {
+        const previousError = totalError, previousSamples = samples;
         const source = await image(src), cellWidth = 1380, cellHeight = 1035;
         // Both columns fill their fixed cells; the full meme source is resized
         // independently on each axis, preserving all content without cropping.
         const left = col ? 1650 : 210;
         for (const fraction of [0.22, 0.5, 0.78]) compare(source, source.width * fraction, source.height * 0.5, left + cellWidth * fraction, y + cellHeight * 0.5);
+        cells.push({ row: row + 1, column: col + 1, meanError: (totalError - previousError) / (samples - previousSamples) });
       }
     }
-    return { width: final.width, height: final.height, meanError: totalError / samples, maxError: max, samples };
+    return { width: final.width, height: final.height, meanError: totalError / samples, maxError: max, samples, cells };
   }, finalSrc, accepted, selectionEntries);
   assert.equal(pixels.width, 3240); assert.equal(pixels.height, 5400);
-  assert(pixels.meanError < 20, `All eight cells must contain their selected sources: ${JSON.stringify(pixels)}`);
+  assert(pixels.cells.every((cell) => cell.meanError < 20), `Every one of the eight cells must contain its selected source: ${JSON.stringify(pixels)}`);
   const pngBase64 = await page.evaluate(async (src) => {
     const blob = await (await fetch(src)).blob(); return await new Promise((resolve) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result.split(",")[1]); reader.readAsDataURL(blob); });
   }, finalSrc);
@@ -133,7 +145,7 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event("afterprint"))); await page.emulateMediaType(null);
   await page.screenshot({ path: path.join(output, "complete-desktop.png"), fullPage: true });
   for (const width of [320, 390, 768]) {
-    await page.setViewport({ width, height: 900 });
+    await setTestViewport(page, { width, height: 900 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({ path: path.join(output, `complete-${width}.png`), fullPage: true });
   }
@@ -148,6 +160,7 @@ try {
   await context.close();
 
   const failureContext = await browser.createBrowserContext(), failure = await failureContext.newPage();
+  await configureTestDevice(failure);
   failure.on("pageerror", (error) => errors.push(error.message));
   await failure.setRequestInterception(true); let failOnce = true;
   failure.on("request", (request) => {

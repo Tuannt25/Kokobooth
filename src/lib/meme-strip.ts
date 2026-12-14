@@ -73,11 +73,11 @@ export function createMemeStripSvg(photos: readonly CapturedPhoto[], memes: read
     <text x="1080" y="3402" text-anchor="middle" fill="${palette.ink}" font-size="36">a little moment, a little magic</text></svg>`;
 }
 
-export async function composeMemeStrip(photos: readonly CapturedPhoto[], memes: readonly LoadedMeme[], frameId: FrameId = DEFAULT_FRAME_ID): Promise<MemeComposite> {
+export async function composeMemeStrip(photos: readonly CapturedPhoto[], memes: readonly LoadedMeme[], frameId: FrameId = DEFAULT_FRAME_ID, signal?: AbortSignal): Promise<MemeComposite> {
   if (photos.length !== 4 || memes.length !== 4) throw new Error("Cần đủ 4 ảnh đã giữ và 4 meme đã tải.");
   await document.fonts.ready;
   const layout = getStripLayout(frameId, true);
   const width = layout.width * EXPORT_SCALE, height = layout.height * EXPORT_SCALE;
-  const blob = await exportSvgToPng(createMemeStripSvg(photos, memes, true, EXPORT_SCALE, frameId), width, height);
+  const blob = await exportSvgToPng(createMemeStripSvg(photos, memes, true, EXPORT_SCALE, frameId), width, height, signal);
   return { blob, url: URL.createObjectURL(blob), width, height, frameId };
 }
