@@ -2,6 +2,7 @@
   "name": "kokobooth",
   "version": "0.1.0",
   "private": true,
+  "engines": { "node": "24.x" },
   "scripts": {
     "predev": "node scripts/prepare-memes.mjs",
     "dev": "next dev --hostname 0.0.0.0",
@@ -23,11 +24,15 @@
     "test:frames": "node scripts/test-frame-options.mjs",
     "test:mobile-export": "node scripts/test-mobile-export.mjs",
     "test:cadence": "node scripts/test-capture-cadence.mjs",
-    "test:devices": "node scripts/test-device-audit.mjs"
+    "test:devices": "node scripts/test-device-audit.mjs",
+    "test:remote-backend": "node --experimental-strip-types scripts/test-remote-backend.mjs",
+    "test:remote-client": "node --experimental-strip-types scripts/test-remote-client.mjs",
+    "test:remote": "node scripts/test-remote-mode.mjs"
   },
   "dependencies": {
     "@fontsource-variable/anybody": "latest",
     "@fontsource/be-vietnam-pro": "latest",
+    "@supabase/supabase-js": "^2.120.1",
     "fflate": "0.8.4",
     "next": "16.5.1",
     "react": "latest",

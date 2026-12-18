@@ -1,5 +1,7 @@
 # Backend — Phạm vi máy chủ cho Photobooth Giáng sinh
 
+> Cập nhật 18/12/2026: phần dưới mô tả phạm vi ban đầu, vẫn áp dụng cho chụp thường và meme. Chế độ **Chụp cùng bạn bè từ xa** bổ sung Next.js API + Supabase DB/Storage riêng tư, lưu PNG đã xử lý trong 48 giờ. Xem [thiết kế](./remote-photobooth-design.md) và [cấu hình triển khai](./remote-deployment.md). Không còn áp dụng cam kết “không upload” cho chế độ từ xa.
+
 Ngày cập nhật: 10/12/2026 (Asia/Saigon).
 
 Trạng thái: Ứng dụng Next.js đã được triển khai trong repo và chạy cục bộ; bản đầu chưa có backend nghiệp vụ hoặc dịch vụ xử lý ảnh riêng. Chưa triển khai hosting công khai.

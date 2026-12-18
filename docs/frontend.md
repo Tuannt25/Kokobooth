@@ -1,5 +1,7 @@
 # Frontend — Photobooth Giáng sinh
 
+> Cập nhật 18/12/2026: thêm luồng `/remote` cho hai người chụp nối lượt qua link, dùng lại hook camera, filter và bộ xuất ảnh hiện có. Chỉ chế độ này lưu ảnh tạm trên mạng trong 48 giờ; xem [đặc tả](./remote-photobooth-design.md). Các mục dưới mô tả phần dùng chung và nghiệp vụ chụp ban đầu.
+
 Ngày cập nhật: 10/12/2026 (Asia/Saigon).
 
 Trạng thái: Đã triển khai bản đầu bằng Next.js + TypeScript với Hallmark. Code nằm trong `src/`; xem [hướng dẫn chạy](../README.md) và [kết quả kiểm tra](./verification.md).

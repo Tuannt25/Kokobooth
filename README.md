@@ -15,6 +15,12 @@ Mở [localhost:3000](http://localhost:3000), bấm **Bật camera** và cho tr�
 
 Website công khai cần HTTPS để dùng camera. Địa chỉ HTTP trong mạng nội bộ không thay thế cho HTTPS khi thử camera trên điện thoại.
 
+## Chụp cùng bạn bè từ xa
+
+Nút **Chụp cùng bạn bè từ xa** mở `/remote`: người đầu chụp bốn ảnh bên trái, chọn frame/filter dùng chung, rồi tạo link mời người thứ hai chụp bốn ảnh bên phải. Cả hai tải/in cùng thành phẩm tám ô; người đầu dùng **Cập nhật ảnh** để xem kết quả. Người chụp không cần tài khoản; chủ website cấu hình Supabase một lần. Lượt và link hết hạn sau 48 giờ, có tác vụ dọn ảnh tự động cần cài khi triển khai.
+
+Đây là chế độ duy nhất tải ảnh camera lên kho riêng tư; chụp thường và meme tiếp tục ở trên thiết bị. Đọc [thiết kế đã duyệt](docs/remote-photobooth-design.md) và [cấu hình Supabase/Vercel](docs/remote-deployment.md). Thiếu cấu hình backend, chế độ từ xa báo chưa sẵn sàng; các chế độ cũ vẫn hoạt động.
+
 ## Hành vi chính
 
 - Bốn ảnh được giữ sau các lần lấy hình độc lập, mỗi lần đếm đủ 5 giây. Mỗi ảnh phải được duyệt trước khi sang lượt kế tiếp; chụp lại chỉ thay ảnh đang duyệt.
@@ -64,6 +70,8 @@ npm run test:image
 npm run test:beauty
 npm run test:beauty-grain
 npm run test:memes
+npm run test:remote-client
+npm run test:remote-backend
 npm run build
 ```
 
@@ -79,9 +87,12 @@ npm run test:frames
 npm run test:mobile-export
 npm run test:devices
 npm run test:cadence
+npm run test:remote
 ```
 
 Kiểm thử cần Google Chrome tại vị trí mặc định trên Windows. Nếu ở vị trí khác, đặt `CHROME_PATH` trỏ đến Chrome. Có thể đặt `TEST_URL` nếu dùng cổng khác. Kiểm thử dùng camera giả lập, không dùng camera thật. Ảnh kiểm tra, PNG tải về và báo cáo được lưu trong `.hallmark/test-results/` và không đưa vào Git.
+
+`test:remote` kiểm tra hai người ở hai browser context với API/kho ảnh mô phỏng; có thể chạy thêm với `TEST_DEVICE=android` hoặc `iphone`. Đây là giả lập Chromium, không thay cho Supabase thật hoặc Safari/điện thoại thật. Xem [kết quả và giới hạn](docs/remote-verification.md).
 
 Các bài kiểm tra tập trung vào bốn lượt chụp riêng, thời gian đếm, tạm dừng, lỗi quyền camera, mất kết nối, nội dung PNG và renderer preview. Camera vật lý, tốc độ khung hình thực tế và thao tác lưu vào ứng dụng Ảnh trên iPhone/Android cần kiểm tra trên thiết bị thật.
 

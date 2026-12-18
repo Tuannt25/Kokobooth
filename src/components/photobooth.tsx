@@ -524,6 +524,7 @@ export function Photobooth() {
                 onClick={meme.toggle}>
                 <Icon name="camera" />Chụp cùng Meme
               </button>
+              {!taking && !opening && !reviewing && photos.length === 0 && <Link href="/remote" className="button meme-mode-button" data-testid="remote-mode-link">Chụp cùng bạn bè từ xa</Link>}
               {meme.enabled && <span className="meme-mode-note" role="status">{meme.loading ? "Đang tải 4 meme…" : meme.composing ? "Đang ghép đủ 8 ô…" : "Chế độ Meme · 4 ảnh + 4 meme"}</span>}
               {meme.enabled && meme.error && <button type="button" className="text-button" data-testid="meme-retry" onClick={meme.retry}>Thử lại</button>}
               {complete && meme.enabled && <button type="button" className="button button-secondary" data-testid="print-meme" disabled={!meme.composite || exporting || printing} onClick={() => void printMeme()}>In ảnh</button>}
